@@ -64,7 +64,8 @@ async def run_suites(
     两者默认为 1，必须是正整数。suite 依次运行，不叠加并发；同一 trial 的
     评分器并发执行，OMT 会话隔离由 agent 保证。upload_runs 默认上传评测运行与评分，
     设为 False 仍读取远端 Dataset，但不会创建云端 Experiment。
-    judge 是启用 llm_correctness 时显式提供的独立评委，不发给被测 Agent。
+    judge 是启用 llm_correctness 时显式提供的评委，不把参考答案发给被测会话。
+    与被测 Agent 复用后端时，调用方负责限制两者的合计并发；CLI 已共用容量门限。
     """
     if type(trials) is not int or trials < 1:
         raise ValueError("trials 必须是正整数")

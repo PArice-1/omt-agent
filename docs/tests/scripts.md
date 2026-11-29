@@ -28,42 +28,95 @@ HealthProbeTests 单独用 HTTP 响应替身验证只请求 /health、提前退�
 
 ```bash
 python3 -m unittest discover -s tests -v
-shellcheck -x -P SCRIPTDIR scripts/*.sh scripts/lib/common.sh
+shellcheck -x -P SCRIPTDIR scripts/*.sh scripts/evals/*.sh scripts/lib/common.sh
 ```
 
-## Docker 测试入口
+## Docker 单容器测试入口
 
-根目录的 [compose.yaml](../../compose.yaml) 和 [Dockerfile](../../Dockerfile) 提供独立 Linux 测试环境。Docker 构建会拉取基础镜像及锁定依赖，不纳入默认离线套件。请在空闲 3000 端口、可信的开发机器上用独立项目名验证：
+根 [compose.yaml](../../compose.yaml) 和 [Dockerfile](../../Dockerfile) 只构建一个运行镜像、启动一个 `omt` 容器，包含完整前端、backend 和 evals，不包含 RAG。Docker 构建会下载基础镜像及锁定依赖，不纳入默认离线套件。真实镜像冒烟应使用独立项目、临时报告目录和空环境文件，绝不连接真实模型或 LangSmith：
 
 ```bash
-docker compose -p omt-compose-check config --quiet
-docker compose -p omt-compose-check up --build -d --wait
-curl -fsS http://127.0.0.1:3000/api/omt/health
-curl -fsS http://127.0.0.1:3000/api/omt/runtime
-docker compose -p omt-compose-check exec -T backend sh -ec 'test "$(id -u)" -ne 0; test "$PWD" = /sandbox/workspace; touch .compose-check'
+(
+  set -eu
+  checks="$(mktemp -d)"
+  mkdir "$checks/output"
+  : > "$checks/empty.env"
+  export OMT_EVALS_ENV_FILE="$checks/empty.env" OMT_EVALS_OUTPUT_DIR="$checks/output"
+  export OMT_EVALS_UID="$(id -u)" OMT_EVALS_GID="$(id -g)"
+  export OMT_WEB_PORT=13000 OMT_API_PORT=18000 OMT_CONTAINER_MODE=web
+  compose_check() {
+    docker compose --env-file /dev/null -f compose.yaml -p "omt-check-$$" "$@"
+  }
+  trap 'compose_check down -v; rm -rf -- "$checks"' EXIT
+  compose_check config --quiet
+  compose_check up --build -d --wait
+  curl -fsS http://127.0.0.1:18000/health
+  curl -fsS http://127.0.0.1:13000/api/omt/health
+  compose_check exec -T omt /app/evals/.venv/bin/python /app/evals/main.py --help
+  compose_check exec -T omt /app/evals/.venv/bin/python -c '
+import json
+import os
+import sys
+from pathlib import Path
+from urllib.request import urlopen
+sys.path.insert(0, "/app/evals")
+from tasks import load_tasks
+assert json.load(urlopen("http://127.0.0.1:8000/api/omt/runtime", timeout=3))["ready"] is False
+assert Path.cwd() == Path("/sandbox/workspace")
+assert not Path("/app/knowledge_base").exists()
+assert not Path("/app/evals/.env").exists()
+assert load_tasks(suite="smoke")["smoke"]
+assert os.statvfs("/app/evals/tasks").f_flag & os.ST_RDONLY
+Path("shared-check.txt").write_text("same-filesystem")
+Path("/app/evals/output/check.json").write_text(json.dumps({"ok": True}))
+'
+  compose_check exec -T omt /app/backend/.venv/bin/python -c \
+    'from pathlib import Path; assert Path("shared-check.txt").read_text() == "same-filesystem"'
+  test "$(stat -c '%u:%g' "$checks/output/check.json")" = "$(id -u):$(id -g)"
+  test "$(compose_check ps --services --status running)" = omt
+  # 宿主机已安装 Playwright Chromium 时可增加真实浏览器只读检查：
+  # node frontend/tests/integration/compose-connect.mjs 13000
+)
 ```
 
-如果开发机本身已安装前端依赖和 Playwright Chromium，可在停止测试容器前，从仓库根目录运行真实浏览器检查：
+预期 Web 和 API 都能存活、未配置模型；两个解释器在同一 cwd 读到同一文件；tasks 只读、报告归宿主机用户所有，镜像没有用户环境文件或 RAG。容器主进程统一管理 API/前端，停止时清理子进程。此检查不读取真实 `~/.omt`，不保存模型配置、不调用模型；只清理本次测试项目的卷和临时文件。
 
-```bash
-node frontend/tests/integration/compose-connect.mjs
-docker compose -p omt-compose-check down -v
-```
-
-[浏览器检查](../../frontend/tests/integration/compose-connect.mjs)在 `127.0.0.1` 和 `localhost` 分别点击「未连接」→「连接本机后端」，断言尚未配置模型时仍能连接，且不请求会话。默认使用宿主机端口 3000；若验证实例改用了其他端口，可传入端口号。未运行浏览器检查也应执行上面的清理命令。
-
-预期健康响应为 `{"status":"ok"}`，新的命名卷里运行状态为未配置；后端非 root 且能够写入独立工作目录。只有回环 3000 对宿主机发布，8000 仅在共享的容器网络内使用。此过程不读写真实 `~/.omt`、不执行用户代码或调用模型。清理只删除这次测试项目的卷，不应使用已有数据的项目名。首次保存模型、真实凭据与聊天不在此冒烟测试内。
+[浏览器检查](../../frontend/tests/integration/compose-connect.mjs)在 `127.0.0.1` 和 `localhost` 分别点击「未连接」→「连接本机后端」，断言无模型时能连接且不请求会话。它只允许 GET，不保存配置或提交消息；需要宿主机 Chromium 系统依赖。运行与未运行应分别报告，不能以离线替身通过代替镜像/浏览器联调结论。
 
 ## OMT 评测注册与执行入口
 
 `evals/register_datasets.py` 按 suite 查找、创建或复用 LangSmith Dataset；`evals/main.py` 只评测已注册的样例，且调用真实 OMT 需要显式传入 `--live`。两者分别运行，详见 [评测说明](../evals.md)。
 
-测试用内存 Dataset 验证单任务对象和任务数组、重复注册、追加、冲突保护及显式更新评分名单。用真实 LangSmith 异步 runner 验证同一 suite 内不同样例选择不同评分器、trial 并发上限和逐条/汇总反馈；用协程同步点验证同一 trial 内两个评分器确实并发且失败互不影响。命令行报告只写临时目录，HTTP 适配器用传输替身验证独立会话和原始回答。整个测试套件不访问真实网络或用户工作区。
+测试用内存 Dataset 验证单任务对象和任务数组、重复注册、追加、冲突保护及显式更新评分名单。用真实 LangSmith 异步 runner 验证同一 suite 内不同样例选择不同评分器、trial 并发上限和逐条/汇总反馈；用协程同步点验证同一 trial 内两个评分器确实并发且失败互不影响。两个命令入口都用临时 `.env` 验证配置加载和进程环境优先级，不读取用户凭据。命令行报告只写临时目录，HTTP 适配器用传输替身验证独立会话和原始回答。整个测试套件不访问真实网络或用户工作区。
+
+[test_llm_judge.py](../../evals/tests/test_llm_judge.py) 串联公开 CLI、真实 SDK runner、OMT HTTP 适配器和统一评分入口，只替换云端存储及 HTTP 传输。覆盖新会话区分做题/评审、参考答案仅进入评审 instruction、Unicode/换行及伪指令作为 JSON 材料保留、通过/不通过和理由映射、单独评委超时、做题与评审合计并发不超过容量、未选择 LLM 评分器不额外调用。严格解析拒绝代码块、字符串/数值布尔、空理由、缺字段和额外字段；连接失败或解析失败保留其他 grader 分数，不自动重试、不伪造 0 分。非法评委超时在创建客户端前拒绝。
 
 ```bash
 cd evals
 uv run --frozen --no-sync python -m pytest tests -q
 ```
+
+### 三脚本构建配置、Web 与执行
+
+入口统一在 [scripts/evals](../../scripts/evals/)：
+
+- [setup.sh](../../scripts/evals/setup.sh)：默认构建唯一镜像、启动待命容器，CLI 配置模型、保存默认思考等级并注册选中的 suite。
+- [web.sh](../../scripts/evals/web.sh)：启动同容器 API 和完整 Next.js，未配置模型或未注册 suite 也可使用。
+- [run.sh](../../scripts/evals/run.sh)：复用/启动 Web 容器，检查模型就绪后运行选中的 suite。
+- [runner.py](../../scripts/evals/runner.py) 是宿主机标准库编排；[container.py](../../scripts/evals/container.py) 是容器内部的主进程与健康检查入口，不是第二份构建配置。
+
+[test_evals_scripts.py](../../tests/test_evals_scripts.py) 从含空格的临时仓库外部目录调用三个公开入口，用假 Docker 执行实际的容器内配置代码；HOME、题目、报告、云端 Dataset 和运行状态都在临时目录。覆盖唯一服务/构建、初始化默认构建与显式复用、模型配置校验、等级菜单及非法输入/EOF、原子写入与权限保留、凭据文件不变、suite 多选去重、注册失败不发布成功记录、默认/自定义项目、参数校验、Web 无配置启动及 API 未就绪阻止评测。evals 替身不注入项目 `PYTHONPATH`，项目模块仅放在模拟的 `/app/evals`；从共享 cwd 实际执行凭据检查、题集发现和校验，防止 `python -c` 缺少源码搜索路径的问题被替身掩盖。评测入口从 API 的同一工作目录读取替身产物，验证不同解释器而非不同容器；同配置下 Web 与评测复用容器，报告唯一且不覆盖，suite 失败后仍处理后续题集。验证 `--judge omt` 与独立的 `--judge-timeout` 转发到唯一容器的实际评测入口，默认不传评委参数，非法模式/超时在 Docker 操作前拒绝。
+
+[test_evals_container.py](../../tests/test_evals_container.py) 通过真实测试子进程验证主进程先启动 API 再启动前端、实际 cwd、生产命令、回环代理上游，以及 SIGINT/SIGTERM/SIGHUP、API 提前退出、超时、Web 失败后的进程组清理。idle 不创建 API/Web；web 健康检查同时检查后端和前端代理，不请求模型。业务程序与就绪探针均使用替身。
+
+```bash
+python3 -m unittest discover -s tests -v
+for script in scripts/evals/*.sh; do bash -n "$script"; done
+shellcheck -x -P SCRIPTDIR scripts/*.sh scripts/evals/*.sh scripts/lib/common.sh
+basedpyright --pythonversion 3.12 scripts/evals/*.py tests/test_evals_scripts.py tests/test_evals_container.py
+```
+
+实际初始化会写入用户选择和模型凭据、上传题目；实际评测会调用模型/工具，必须由用户明确运行，不纳入离线验证。重建模式或改变容量前应先结束人工测试；同项目不并行执行初始化和评测。当前不自动清理/重置任务目录，也不因合并容器就默认具备文件/测试评分器。
 
 ## 知识库 BM25 评估入口
 

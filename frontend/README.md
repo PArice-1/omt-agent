@@ -19,6 +19,10 @@
 
 后端接口和操作限制见 [前端接入契约](../docs/omt/frontend-api.md)。文档中的后端源码、配置与测试均可在同一 monorepo 中找到。
 
+## Docker 测试工作台
+
+前端完整保留在根 Dockerfile 构建的单一测试镜像中，与 backend/evals 同处一个 `omt` 容器。宿主机执行 `./scripts/evals/web.sh --build` 可构建并启动 Web 和 API；浏览器访问回环 3000，外部测试程序可访问回环 8000。无需先注册 LangSmith suite，模型未配置也可打开页面。详见 [Docker 测试环境](../docs/quickstart.md#docker-linux-测试环境)。
+
 ## 开发启动
 
 ```bash

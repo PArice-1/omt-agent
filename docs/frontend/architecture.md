@@ -62,7 +62,7 @@ Composer 使用 controls/settingsFeedback 插槽组合运行设置，不绑定�
 - 已知执行或创建进行中禁止断开连接，避免丢失本地执行跟踪；已接入时仅允许只读检查，不允许重复 connect 清空跟踪。结果不明时允许用户在阅读风险提示后主动断开，清除本地状态不等于停止后端；页面刷新同样会丢失内存观察，界面有提示。
 
 ## 服务端、配置与安全
-- dev/start 默认绑定 127.0.0.1；不适用于公网或多用户部署。
+- dev/start 默认绑定 127.0.0.1；不适用于公网或多用户部署。根 Dockerfile 将完整前端、backend 和 evals 放在一个测试容器；容器内 API/Next 监听所有接口以接收端口转发，但 compose.yaml 仅向宿主机回环发布 8000/3000，代理仍使用固定回环上游。
 - `OMT_BACKEND_URL` 为服务端配置，默认 http://127.0.0.1:8000，只允许 http(s) 本机回环地址，无凭据、查询或自定义路径。
 - 客户端 baseUrl 是包含 `/api/omt` 的 API 根路径，默认 `/api/omt`；业务路径不再叠加 API 前缀。代理保持业务路径不变，只有 `/api/omt/health` 映射到后端 `/health`。
 - 代理只允许契约中的 health、runtime、providers、models、model-logins 及会话/历史/运行路径，逐路径限制 GET/POST/PUT。禁止任意目标 URL、重定向及 Cookie 转发。

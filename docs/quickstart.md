@@ -30,27 +30,52 @@ CLI/API 的 cwd 保持为调用命令时所在目录。要操作其他项目，�
 
 ## Docker Linux 测试环境
 
-需要 Linux Docker Engine 和 Docker Compose 插件（支持 `up --wait`）；不需要在宿主机运行 `setup.sh`。镜像构建时编译 Next.js，启动时用 `next start`，不依赖浏览器的热更新连接；修改源码后需要重建镜像。此配置仅供可信本机测试。在仓库根目录执行：
+根目录只有一个 [Dockerfile](../Dockerfile) 和一个 [compose.yaml](../compose.yaml) 构建入口，最终只有一个镜像 `omt-test:latest` 和一个 `omt` 容器。backend、evals、完整前端处于同一文件系统；暂不包含知识库/RAG 或 Ollama。前端仍保留 Next.js、同源代理、SSE 和生产构建，不改为简化页面。
+
+需要 Linux Docker Engine 和 Docker Compose（支持 `up --wait` 和可选 `env_file`）；使用脚本还需宿主机 Bash、Python 3.12+，不必在宿主机安装项目依赖。从仓库根目录执行：
 
 ```bash
+# 仅启动 Web 人工测试，不要求配置 LangSmith；首次构建会下载依赖。
+./scripts/evals/web.sh --build
+```
+
+打开 [http://127.0.0.1:3000](http://127.0.0.1:3000)，点击「未连接」→「连接本机后端」，再从左侧「添加模型」配置。模型未配置也能进入页面；容器健康仅表示 API 和前端存活。宿主机也可直接访问 API，例如：
+
+```bash
+curl http://127.0.0.1:8000/health
+# Swagger 文档：http://127.0.0.1:8000/docs
+docker compose exec omt bash
+```
+
+如果需要 LangSmith 自动评测，先准备 `evals/.env`，按顺序运行：
+
+```bash
+./scripts/evals/setup.sh  # 构建、CLI 配置模型/默认思考等级、选择并注册 suite
+./scripts/evals/web.sh    # 启动 API + Web，供外部人工测试
+./scripts/evals/run.sh    # 开始真实评测，可能计费
+```
+
+完整参数、注册规则及报告位置见 [Docker 单容器测试工作台](evals.md#docker-单容器测试工作台)。初始化后容器先待命，未启动 API/Web；运行脚本会在需要时自动启动，不必手动后台执行 `omt-api`。两个 Python 项目各保留自己的虚拟环境，评测从 `/sandbox/workspace` 执行，可直接检查 Agent 的文件。
+
+也可以直接使用 Compose；首次准备挂载目录，构建 UID/GID 与宿主机一致，后续复用镜像和卷时保持一致：
+
+```bash
+mkdir -p evals/output
+export OMT_EVALS_UID="$(id -u)" OMT_EVALS_GID="$(id -g)"
 docker compose up --build -d --wait
 ```
 
-打开 [http://127.0.0.1:3000](http://127.0.0.1:3000)，点击右上角「未连接」→「连接本机后端」，再从左侧「添加模型」配置。连接不需要 API Key；容器健康也不会替你连接网页。可进入后端的 Debian Linux 容器操作独立工作目录：
+Web/API 在容器内监听所有接口接收端口转发，宿主机只绑定回环 3000/8000。可以通过 `OMT_WEB_PORT`、`OMT_API_PORT` 更换宿主机端口。远程访问可保持回环绑定，在自己的终端执行 `ssh -N -L 127.0.0.1:3000:127.0.0.1:3000 user@服务器`，再打开本机浏览器；当前无鉴权，不要将这些端口暴露到公网。
+
+Agent 默认在 `/sandbox/workspace` 执行，与评测共用 cwd，不提供任务级文件隔离。`sandbox` 卷保存 `~/.omt`、历史和工作目录；`evals/tasks/` 只读挂载，`evals/output/` 可写挂载。修改题目不需要重新构建；修改程序源码需要构建。容器默认可出网，不用于执行不可信代码，不放生产凭据，也不挂载宿主机用户配置或 Docker socket。
 
 ```bash
-docker compose exec backend bash
+docker compose logs -f omt
+docker compose down       # 停止/移除容器，保留卷和宿主机报告
+docker compose down -v    # 删除本项目的模型配置、历史和工作文件；请谨慎
 ```
 
-Web 将宿主机的 3000 映射到容器的 3000，只绑定回环地址；API 的 8000 不发布。两种服务共享一个网络命名空间，前端仍通过回环地址转发到 API。远程 Linux 测试机上可保持这个绑定，在自己的终端运行 `ssh -N -L 127.0.0.1:3000:127.0.0.1:3000 user@服务器`，再用浏览器打开本机地址；不要将未鉴权的服务暴露到公网。若宿主机 3000 已占用，应先释放该端口。
-
-Agent 在 `/sandbox/workspace` 执行，容器内 `~/.omt` 和工作目录共用 Compose 项目自己的命名卷，不挂载宿主机目录或 Docker socket。后端以非 root 用户运行，根文件系统只读，`/sandbox` 和临时目录可写。容器默认可出网，不是用于执行不可信代码的强隔离环境；测试不要使用生产凭据。此配置不启动 Ollama 或知识库；容器内的 localhost 不指向宿主机。
-
-```bash
-docker compose logs -f       # 查看日志
-docker compose down          # 停止，保留命名卷以便下次继续
-docker compose down -v       # 删除本 Compose 项目的卷；会删除测试凭据、历史和工作文件
-```
+默认项目名为 `omt-test`；三个脚本若使用自定义 `--project`，手动 Compose 命令也须传相同的 `-p`。旧双容器项目的数据不会自动迁移或删除。
 
 ## 本机生产模式
 

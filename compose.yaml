@@ -1,50 +1,50 @@
+# 唯一测试工作台：API、Web 和 evals 位于同一个容器，不安装 RAG 插件。
+name: omt-test
+
 services:
-  backend:
+  omt:
+    image: omt-test:latest
+    pull_policy: never
     build:
       context: .
-      target: backend
+      args:
+        # 初始化脚本默认使用宿主机 UID/GID，保证 output 可以直接编辑；重用数据卷时保持一致。
+        OMT_EVALS_UID: "${OMT_EVALS_UID:-10001}"
+        OMT_EVALS_GID: "${OMT_EVALS_GID:-10001}"
     init: true
-    # Web 共享 backend 的网络命名空间，所以端口映射写在这里；8000 不发布。
+    environment:
+      # idle 仅用于首次 CLI 配置；web 由主进程统一管理 API 和 Next.js。
+      OMT_CONTAINER_MODE: "${OMT_CONTAINER_MODE:-web}"
+      OMT_API_MAX_CONCURRENT_RUNS: "${OMT_EVALS_MAX_CONCURRENCY:-1}"
+      OMT_BACKEND_URL: http://127.0.0.1:8000
+    env_file:
+      - path: ${OMT_EVALS_ENV_FILE:-./evals/.env}
+        required: false
     ports:
-      - "127.0.0.1:3000:3000"
+      # 容器内监听所有接口接收转发，宿主机仍只开放回环地址；不对公网提供未鉴权服务。
+      - "127.0.0.1:${OMT_WEB_PORT:-3000}:3000"
+      - "127.0.0.1:${OMT_API_PORT:-8000}:8000"
     volumes:
       - sandbox:/sandbox
-    read_only: true
-    tmpfs:
-      - /tmp
-    cap_drop: [ALL]
-    security_opt:
-      - no-new-privileges:true
+      # 题目不进镜像，宿主机修改后下一次运行即可读取。
+      - type: bind
+        source: ./evals/tasks
+        target: /app/evals/tasks
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${OMT_EVALS_OUTPUT_DIR:-./evals/output}
+        target: /app/evals/output
+        bind:
+          create_host_path: false
     healthcheck:
-      # 未配置模型也能通过存活检查，首次初始化从 Web 页面完成。
-      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health', timeout=3).close()"]
+      # idle 检查容器待命；web 检查 API 和前端代理，不要求模型已配置。
+      test: ["CMD", "python", "/app/scripts/evals/container.py", "health"]
       interval: 5s
-      timeout: 4s
+      timeout: 8s
       retries: 12
       start_period: 10s
-
-  web:
-    build:
-      context: .
-      target: web
-    init: true
-    # 复用现有 Next.js 回环代理规则，不修改上游地址白名单。
-    network_mode: service:backend
-    depends_on:
-      backend:
-        condition: service_healthy
-        restart: true
-    environment:
-      OMT_BACKEND_URL: http://127.0.0.1:8000
-    cap_drop: [ALL]
-    security_opt:
-      - no-new-privileges:true
-    healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/omt/health').then(r => { if (!r.ok) process.exit(1) }).catch(() => process.exit(1))"]
-      interval: 5s
-      timeout: 4s
-      retries: 12
-      start_period: 20s
 
 volumes:
   sandbox:

@@ -7,11 +7,14 @@ import sys
 from collections.abc import Sequence
 from dataclasses import asdict
 from functools import partial
+from math import isfinite
 from pathlib import Path
 
 from langsmith import Client
 from langsmith.utils import LangSmithError
 
+from eval_env import load_eval_env
+from graders.llm_evaluators import make_omt_judge
 from harness import SuiteResult, run_suites
 from omt_adapter import run_omt
 from tasks import TASKS_DIR, load_suite_config, load_tasks
@@ -28,6 +31,19 @@ class _Arguments(argparse.Namespace):
     max_concurrency: int = 1
     report: Path | None = None
     no_upload: bool = False
+    judge: str = "none"
+    judge_timeout: float = 60.0
+
+
+def _positive_seconds(value: str) -> float:
+    """模型 HTTP 超时单位为秒，必须是有限正数；在创建客户端前拒绝无效配置。"""
+    try:
+        seconds = float(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError("超时必须为有限正数（秒）") from None
+    if not isfinite(seconds) or seconds <= 0:
+        raise argparse.ArgumentTypeError("超时必须为有限正数（秒）")
+    return seconds
 
 
 def _parse_args(argv: Sequence[str] | None) -> _Arguments:
@@ -37,11 +53,13 @@ def _parse_args(argv: Sequence[str] | None) -> _Arguments:
     _ = parser.add_argument("--tasks-dir", type=Path, help="本地任务根目录，默认 evals/tasks")
     _ = parser.add_argument("--suite", help="只跑指定 suite，省略时运行全部")
     _ = parser.add_argument("--base-url", help="OMT API 根地址，默认 http://127.0.0.1:8000")
-    _ = parser.add_argument("--timeout", type=float, help="单次 HTTP 阻塞操作超时（秒），默认 60")
+    _ = parser.add_argument("--timeout", type=_positive_seconds, help="单次 HTTP 阻塞操作超时（秒），默认 60")
     _ = parser.add_argument("--trials", type=int, help="每条样例的重复次数，默认 1")
     _ = parser.add_argument("--max-concurrency", type=int, help="同时运行的 trial 上限，默认 1")
     _ = parser.add_argument("--report", type=Path, help="可选的本地 JSON 实验索引路径，不覆盖已有文件")
     _ = parser.add_argument("--no-upload", action="store_true", help="读取远端 Dataset，但不上传评测运行")
+    _ = parser.add_argument("--judge", choices=("none", "omt"), help="显式启用 OMT 新会话评委，默认 none；额外调用模型")
+    _ = parser.add_argument("--judge-timeout", type=_positive_seconds, help="评委 HTTP 操作超时（秒），默认 60，仅 --judge omt 生效")
     return parser.parse_args(argv, namespace=_Arguments())
 
 
@@ -59,18 +77,28 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 async def _run(args: _Arguments) -> int:
-    """运行已注册的 suite；低分不算运行错误，执行或评分缺失返回 1。"""
+    """加载环境后运行已注册的 suite；低分不算运行错误，执行或评分缺失返回 1。"""
     try:
+        load_eval_env()
         report_path = args.report.expanduser() if args.report is not None else None
         if report_path is not None and report_path.exists():
             raise ValueError(f"报告路径已存在：{report_path}")
         groups = load_tasks(args.tasks_dir, suite=args.suite)
         suites = {suite: load_suite_config(suite, args.tasks_dir) for suite in groups}
         client = Client(auto_batch_tracing=not args.no_upload)
-        agent = partial(run_omt, base_url=args.base_url, timeout=args.timeout)
+        # SDK 的评分可能与后续 target 重叠；同一个 OMT 的做题/评审请求必须共用容量门限。
+        capacity = asyncio.Semaphore(args.max_concurrency)
+
+        async def call_omt(instruction: str, *, timeout: float) -> str:
+            """复用同一 API 的默认模型；每次新建会话，并限制做题与评审的合计在途调用数。"""
+            async with capacity:
+                return await run_omt(instruction, base_url=args.base_url, timeout=timeout)
+
+        agent = partial(call_omt, timeout=args.timeout)
+        judge = make_omt_judge(partial(call_omt, timeout=args.judge_timeout)) if args.judge == "omt" else None
         reports = await run_suites(
             suites, client, agent, trials=args.trials,
-            max_concurrency=args.max_concurrency, upload_runs=not args.no_upload,
+            max_concurrency=args.max_concurrency, upload_runs=not args.no_upload, judge=judge,
         )
         if not args.no_upload:
             await asyncio.to_thread(client.flush)
