@@ -11,7 +11,7 @@ from uuid import UUID
 from langsmith import Client
 from langsmith.schemas import Example, ExampleCreate
 from langsmith.utils import LangSmithNotFoundError
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, TypeAdapter
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, TypeAdapter, model_validator
 
 
 TASKS_DIR = Path(__file__).resolve().parent / "tasks"
@@ -36,6 +36,20 @@ class Task(BaseModel):
     instruction: str = Field(min_length=1)
     expected_output: str
     evaluators: EvaluatorNames
+    # 默认不改变文本题；True 为每次 trial 创建新目录，路径只在执行时生成，不注册到云端。
+    fresh_workspace: bool = Field(default=False, strict=True)
+    # 固定 benchmark 清单中的键；与指令一起注册，不能由云端指令指定任意测试脚本。
+    benchmark: str | None = Field(default=None, pattern=r"^[a-z0-9][a-z0-9_-]*$", strict=True)
+
+    @model_validator(mode="after")
+    def validate_benchmark(self) -> "Task":
+        """benchmark 必须启用新目录；本地读取时验证题意、资源和依赖，避免请求模型后才发现错配。"""
+        if self.benchmark is not None:
+            if not self.fresh_workspace:
+                raise ValueError("benchmark 必须开启 fresh_workspace")
+            from benchmarks.catalog import get_case
+            _ = get_case(self.benchmark, instruction=self.instruction)
+        return self
 
 
 # Pydantic 在运行时支持 Annotated 联合，TypeForm 尚未识别这类表达式。
@@ -159,7 +173,11 @@ def register_dataset(
     pending: list[ExampleCreate] = []
     updates: list[tuple[UUID, dict[str, object]]] = []
     for task in tasks:
-        inputs = {"instruction": task.instruction}
+        inputs: dict[str, object] = {"instruction": task.instruction}
+        if task.fresh_workspace:
+            inputs["fresh_workspace"] = True
+        if task.benchmark is not None:
+            inputs["benchmark"] = task.benchmark
         reference = {"answer": task.expected_output}
         metadata = {"task_id": task.id, "evaluators": task.evaluators}
         if (example := existing.get(task.id)) is None:

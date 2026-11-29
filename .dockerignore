@@ -34,6 +34,7 @@
 **/.env
 **/.env.*
 **/.omt
+**/.omt-evals
 **/auth.json
 **/model-store.json
 **/*.sqlite

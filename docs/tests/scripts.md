@@ -96,6 +96,10 @@ cd evals
 uv run --frozen --no-sync python -m pytest tests -q
 ```
 
+[test_fibonacci_task.py](../../evals/tests/test_fibonacci_task.py) 从实际任务 JSON 经注册替身进入真实 SDK runner，验证 fresh_workspace 标记保留、重复 trial 使用不同空目录、参考答案不发给做题 Agent，以及 Agent 和文件 grader 实际读取同一份代码。候选函数在执行时断言 cwd 就是文件所在目录；文本 LLM 评委使用替身。缺文件、只声称完成、硬编码默认结果、顶层打印、语法错误、进程提前退出和死循环均不能通过；默认 5 秒上限会清理测试进程并保留文件。所有产物均在临时目录，不请求真实模型或 Dataset。
+
+[test_benchmarks.py](../../evals/tests/test_benchmarks.py) 逐题串联本地 runner、真实产物和上游执行器，要求 14 个官方参考解全过，缺文件与错误文件全不过。验证全部 base/plus 输入确实被执行、输入修改为 0 分、产物与测试副本分离、重复 trial 不复用成功、资源损坏在请求模型前失败、进程超时不沿用旧报告，以及本地 CLI 不创建云端客户端或加载凭据。补充传输失败后保留原 trial 目录/会话关联、停止提交其他任务并标记 skipped，任意第三方异常不泄露原文；非 UTF-8 候选文件为 0 分而非框架缺分。注册及真实 SDK runner 的替身存储保留 benchmark 绑定。异步取消的慢启动回归启动真实测试进程，延迟 800ms 后才开始任务，确保开始后发送 SIGINT 并观察清理，不依赖固定 sleep。全部使用临时目录，不调用真实模型。默认 pytest testpaths 限定 tests，避免误收集资源目录中的第三方验收测试。
+
 ### 三脚本构建配置、Web 与执行
 
 入口统一在 [scripts/evals](../../scripts/evals/)：
@@ -105,7 +109,7 @@ uv run --frozen --no-sync python -m pytest tests -q
 - [run.sh](../../scripts/evals/run.sh)：复用/启动 Web 容器，检查模型就绪后运行选中的 suite。
 - [runner.py](../../scripts/evals/runner.py) 是宿主机标准库编排；[container.py](../../scripts/evals/container.py) 是容器内部的主进程与健康检查入口，不是第二份构建配置。
 
-[test_evals_scripts.py](../../tests/test_evals_scripts.py) 从含空格的临时仓库外部目录调用三个公开入口，用假 Docker 执行实际的容器内配置代码；HOME、题目、报告、云端 Dataset 和运行状态都在临时目录。覆盖唯一服务/构建、初始化默认构建与显式复用、模型配置校验、等级菜单及非法输入/EOF、原子写入与权限保留、凭据文件不变、suite 多选去重、注册失败不发布成功记录、默认/自定义项目、参数校验、Web 无配置启动及 API 未就绪阻止评测。evals 替身不注入项目 `PYTHONPATH`，项目模块仅放在模拟的 `/app/evals`；从共享 cwd 实际执行凭据检查、题集发现和校验，防止 `python -c` 缺少源码搜索路径的问题被替身掩盖。评测入口从 API 的同一工作目录读取替身产物，验证不同解释器而非不同容器；同配置下 Web 与评测复用容器，报告唯一且不覆盖，suite 失败后仍处理后续题集。验证 `--judge omt` 与独立的 `--judge-timeout` 转发到唯一容器的实际评测入口，默认不传评委参数，非法模式/超时在 Docker 操作前拒绝。
+[test_evals_scripts.py](../../tests/test_evals_scripts.py) 从含空格的临时仓库外部目录调用三个公开入口，用假 Docker 执行实际的容器内配置代码；HOME、题目、报告、云端 Dataset 和运行状态都在临时目录。覆盖唯一服务/构建、初始化默认构建与显式复用、模型配置校验、等级菜单及非法输入/EOF、原子写入与权限保留、凭据文件不变、suite 多选去重、注册失败不发布成功记录、默认/自定义项目、参数校验、Web 无配置启动及 API 未就绪阻止评测。evals 替身不注入项目 `PYTHONPATH`，项目模块仅放在模拟的 `/app/evals`；从共享 cwd 实际执行凭据检查、题集发现和校验，防止 `python -c` 缺少源码搜索路径的问题被替身掩盖。评测入口从 API 的同一工作目录读取替身产物，验证不同解释器而非不同容器；同配置下 Web 与评测复用容器，报告唯一且不覆盖，suite 失败后仍处理后续题集。验证 `--judge omt` 与独立的 `--judge-timeout` 转发到唯一容器的实际评测入口，默认不传评委参数，非法模式/超时在 Docker 操作前拒绝。补充 `--local` / 多次 `--suite` 的转发、去重和选择覆盖；缺少 LangSmith key 和初始化记录时仍可执行明确指定的本地题集，且不注册、不修改保存记录。本地 suite 故障停止后续提交，云端原有继续执行行为不变。
 
 [test_evals_container.py](../../tests/test_evals_container.py) 通过真实测试子进程验证主进程先启动 API 再启动前端、实际 cwd、生产命令、回环代理上游，以及 SIGINT/SIGTERM/SIGHUP、API 提前退出、超时、Web 失败后的进程组清理。idle 不创建 API/Web；web 健康检查同时检查后端和前端代理，不请求模型。业务程序与就绪探针均使用替身。
 
@@ -116,7 +120,7 @@ shellcheck -x -P SCRIPTDIR scripts/*.sh scripts/evals/*.sh scripts/lib/common.sh
 basedpyright --pythonversion 3.12 scripts/evals/*.py tests/test_evals_scripts.py tests/test_evals_container.py
 ```
 
-实际初始化会写入用户选择和模型凭据、上传题目；实际评测会调用模型/工具，必须由用户明确运行，不纳入离线验证。重建模式或改变容量前应先结束人工测试；同项目不并行执行初始化和评测。当前不自动清理/重置任务目录，也不因合并容器就默认具备文件/测试评分器。
+实际初始化会写入用户选择和模型凭据、上传题目；实际评测会调用模型/工具，必须由用户明确运行，不纳入离线验证。重建模式或改变容量前应先结束人工测试；同项目不并行执行初始化和评测。fresh_workspace 文件任务每次创建新空目录并保留产物，不清空共享根目录或自动复制 fixture；另有 14 题公开 benchmark 的输入准备和可复用执行评分器，见 [Benchmark 接入说明](../evals-benchmark-integration.md)。
 
 ## 知识库 BM25 评估入口
 

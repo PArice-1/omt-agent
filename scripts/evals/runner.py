@@ -115,6 +115,8 @@ class Arguments(argparse.Namespace):
     timeout: float = 60.0
     startup_timeout: int = 90
     no_upload: bool = False
+    local: bool = False
+    suite: list[str] | None = None
     judge: str = "none"
     judge_timeout: float = 60.0
 
@@ -123,6 +125,13 @@ def project_name(value: str) -> str:
     """限定合法的 Compose 项目名，也保证状态文件名不含路径成分。"""
     if re.fullmatch(r"[a-z0-9][a-z0-9_-]*", value) is None:
         raise argparse.ArgumentTypeError("项目名须以小写字母或数字开头，仅包含小写字母、数字、_、-")
+    return value
+
+
+def suite_name(value: str) -> str:
+    """限定 suite 目录名，参数阶段拒绝路径穿越，不启动 Docker。"""
+    if re.fullmatch(r"[a-z][a-z0-9_-]*", value) is None:
+        raise argparse.ArgumentTypeError("suite 须以小写字母开头，仅包含小写字母、数字、_、-")
     return value
 
 
@@ -172,7 +181,10 @@ def parse_args(action: str, argv: Sequence[str]) -> Arguments:
     if entry == "run":
         _ = parser.add_argument("--trials", type=positive_int, default=1, help="每条题目重复次数，默认 1")
         _ = parser.add_argument("--timeout", type=positive_seconds, default=60.0, help="单次 HTTP 阻塞操作超时（秒），默认 60")
-        _ = parser.add_argument("--no-upload", action="store_true", help="仍读取云端 Dataset，但不上传本次 Experiment")
+        source = parser.add_mutually_exclusive_group()
+        _ = source.add_argument("--no-upload", action="store_true", help="仍读取云端 Dataset，但不上传本次 Experiment")
+        _ = source.add_argument("--local", action="store_true", help="直接运行本地任务，不注册/访问 LangSmith Dataset")
+        _ = parser.add_argument("--suite", action="append", type=suite_name, help="覆盖保存的 suite，可重复指定；不修改初始化记录")
         _ = parser.add_argument("--judge", choices=("none", "omt"), help="显式启用 OMT 新会话评委，默认 none；额外调用模型")
         _ = parser.add_argument("--judge-timeout", type=positive_seconds, default=60.0, help="评委 HTTP 操作超时（秒），默认 60")
     return parser.parse_args(argv, namespace=namespace)
@@ -345,7 +357,7 @@ class DockerEvals:
               + f"API：http://127.0.0.1:{self.env['OMT_API_PORT']}\n"
               + f"日志：docker compose -p {self.project} logs -f omt", flush=True)
 
-    def run(self, args: Arguments, selection: SavedSelection) -> int:
+    def run(self, args: Arguments, selection: SavedSelection | None) -> int:
         """复用/启动同一 Web 容器，在 API 的实际 cwd 中执行评测；不重置任务产物。
 
         所有题目默认串行；并发同时调整 API 容量，改变容量可能重建容器，应先结束人工操作。
@@ -359,24 +371,31 @@ class DockerEvals:
         thinking = runtime.get("thinking")
         if isinstance(thinking, dict):
             print("当前模型和思考状态：" + json.dumps(thinking, ensure_ascii=False), flush=True)
-        _ = self.python("evals", CHECK_LANGSMITH)
-        _ = self.python("evals", VALIDATE_SUITES, *selection["suites"])
+        suites = list(dict.fromkeys(args.suite or (selection["suites"] if selection else [])))
+        if not args.local:
+            _ = self.python("evals", CHECK_LANGSMITH)
+        _ = self.python("evals", VALIDATE_SUITES, *suites)
         run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "-" + uuid4().hex[:8]
-        reports = Path(selection["output_dir"]) / run_id
+        reports = Path(self.env["OMT_EVALS_OUTPUT_DIR"]) / run_id
         reports.mkdir()
         failed = False
         print("开始评测：与 Agent 共用 /sandbox/workspace；会调用模型及工具，可能计费，失败不自动重试。", flush=True)
-        for suite in selection["suites"]:
+        for suite in suites:
             command = ["exec", "-T", "--workdir", "/sandbox/workspace", "omt",
                        "/app/evals/.venv/bin/python", "/app/evals/main.py", "--live", "--suite", suite,
                        "--trials", str(args.trials), "--max-concurrency", str(args.max_concurrency),
                        "--timeout", str(args.timeout), "--report", f"/app/evals/output/{run_id}/{suite}.json"]
-            if args.no_upload:
+            if args.local:
+                command.append("--local")
+            elif args.no_upload:
                 command.append("--no-upload")
             if args.judge == "omt":
                 command.extend(["--judge", "omt", "--judge-timeout", str(args.judge_timeout)])
             result = self.compose(*command, check=False)
             failed = failed or result.returncode != 0
+            if args.local and result.returncode != 0:
+                print("本地评测存在运行/评分故障，后续 suite 未提交；请检查报告，不自动重试。", flush=True)
+                break
         print(f"本次报告目录：{reports}", flush=True)
         return int(failed)
 
@@ -417,8 +436,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     action = values.pop(0)
     args = parse_args(action, values)
     try:
-        selection = (read_selection(args.project) if action == "run" or
-                     (action == "web" and (STATE_DIR / f"{args.project}.json").is_file()) else None)
+        has_selection = (STATE_DIR / f"{args.project}.json").is_file()
+        if action == "run" and args.local and not has_selection and not args.suite:
+            raise ValueError("首次本地评测须使用 --suite 指定题集；可先通过 web.sh 配置模型，无需注册 Dataset")
+        selection = (read_selection(args.project) if (action == "run" and (not args.local or has_selection)) or
+                     (action == "web" and has_selection) else None)
         docker = DockerEvals(args.project, selection)
         if action == "prepare":
             docker.prepare(args)
@@ -431,7 +453,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             docker.register()
         elif action == "web":
             docker.web(args)
-        elif selection is not None:
+        elif action == "run":
             return docker.run(args, selection)
     except subprocess.CalledProcessError as exc:
         print(f"Docker 测试步骤失败（退出码 {exc.returncode}），请检查上方日志；未删除数据卷。", file=sys.stderr)

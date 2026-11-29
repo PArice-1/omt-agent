@@ -78,11 +78,11 @@ Web 模式由容器主进程启动单 worker API 和生产构建的 Next.js，�
 ```
 
 - `--timeout` 为单次 HTTP 阻塞操作超时秒数，默认 60；`--startup-timeout` 为容器健康等待秒数，默认 90。次数/并发必须为正整数，超时必须为有限正数。
-- `--max-concurrency` 默认 1，同时设为 API 容量。当前仍共用任务工作目录，未实现自动按 trial 准备/重置文件；文件修改类任务请保持并发 1，并由任务流程明确准备初始状态。
+- `--max-concurrency` 默认 1，同时设为 API 容量。文件任务可用 `fresh_workspace: true` 每次创建新目录，避免复用上次产物；未开启时仍共享 API 工作目录。目录只是工具操作约定，不是隔离，文件任务首次验证请保持并发 1。固定 benchmark 会自动准备官方输入，其他文件题仍需自行定义初始 fixture。
 - 同容器让产物可访问，但不会自动把当前文本评分器变成文件/测试评分器；`exact_match` 和 `contains_expected` 仍仅评最终回答。后续增加任务时需显式实现独立验证逻辑。
-- suite 顺序执行，某个失败仍执行后续 suite；任一运行失败或评分缺失最终返回非零，低分本身不代表命令失败。不自动重试中断或失败的评测。`--no-upload` 仍读取 LangSmith Dataset，不是离线模式。
+- suite 顺序执行；云端模式某个失败仍执行后续 suite，本地模式遇到运行/评分故障停止提交后续任务和 suite，未执行记录标记 skipped。任一运行失败或评分缺失最终返回非零，低分本身不代表命令失败。不自动重试中断或失败的评测。`--no-upload` 仍读取 LangSmith Dataset；`--local` 则直接读取本地题目、不创建云端客户端，两者互斥。
 - 每次运行报告单独保存在 `evals/output/<UTC 时间戳>-<随机标识>/<suite>.json`，不覆盖旧报告。
-- 三个入口均支持 `--help`、`--project`、`--build`、`--no-build`、`--startup-timeout`。初始化默认构建，其他入口默认复用。构建可能下载基础镜像和锁定依赖。
+- 三个入口均支持 `--help`、`--project`、`--build`、`--no-build`、`--startup-timeout`。运行还可重复指定 `--suite` 覆盖本次选择，不改保存记录。初始化默认构建，其他入口默认复用。构建可能下载基础镜像和锁定依赖。
 - 同一项目不要并行执行配置/运行脚本，也不要在评测时通过 Web 提交会竞争任务目录的指令。中断不保证撤销工具副作用。
 
 ### 挂载、目录与维护
@@ -126,6 +126,43 @@ docker compose down          # 保留配置、历史、任务产物和报告
 内置逐条评分器有 `exact_match` 和 `contains_expected`；`llm_correctness` 通过下述 OMT 评委或程序调用 harness 时显式注入的异步 `judge` 启用。汇总评分器 `completion_rate` 统计无运行错误的 trial 比例，不是答对率。
 
 一个 suite 对应一个 `omt-<suite>` Dataset。注册用 `metadata.task_id` 去重，并把评分器名单写到 `metadata.evaluators`。新 ID 追加，完全一致就跳过；同 ID 的指令或参考答案不同，或云端 ID 重复或缺失时停止该 suite 的写入。只有传入 `--update-evaluators` 才会更新已有样例的评分名单，不修改指令、参考答案或其他元数据。不自动删除旧样例，评测以远端样例为准。注册单独顺序执行，不支持并发同步。
+
+## 14 题公开 Benchmark 子集
+
+已接入 Terminal-Bench 4 题、HumanEval+ 5 题和 MBPP+ 5 题，固定来源、许可、版本和全部测试输入，见 [Benchmark 接入说明](evals-benchmark-integration.md)。不需要逐题手写 grader，统一通过 `terminal_bench_tests` / `evalplus_tests` 检查实际文件。题目额外设置 `benchmark` 键及 `fresh_workspace: true`，注册时把键保留到 Dataset inputs；执行前检查题意和资源哈希，做题前准备官方输入，评分在副本运行并保存原产物快照。
+
+```bash
+# 复用现有模型；不注册、不读写 LangSmith Dataset，不启用 LLM 评委。
+./scripts/evals/run.sh --build --local \
+  --suite terminal_bench --suite humaneval_plus --suite mbpp_plus \
+  --trials 1 --max-concurrency 1 --timeout 900
+```
+
+首次本地评测无需初始化成功记录，但必须显式指定 `--suite`；可以先通过 `web.sh` 和 Web 配置模型，无需为了本地测试先上传 Dataset。首次新增 Python/依赖需构建，之后可省略 `--build`。`--local` 不加载 evals/.env、不创建 LangSmith Client，但仍会调用真实 OMT、可能计费，后端自身 tracing 不受它控制。本地报告包含逐题回答、评分、耗时、目录和证据，不只是汇总索引。正常云端模式仍读取注册后的 Dataset，并保持原报告格式。
+
+当前是路径/环境适配的子集，不是官方全量成绩。候选执行超时与 HTTP 超时不同：Terminal-Bench grader 上限 90 秒，EvalPlus 为 150 秒；做题较慢时应在运行前选择合适的 `--timeout`，不自动重试。HTTP 超时不保证后台取消；本地失败报告保留目录、会话 ID 和安全错误信息，应先检查原会话，不能直接重跑。
+
+## 斐波那契文件任务
+
+内置 [coding/task_fibonacci.json](../evals/tasks/coding/task_fibonacci.json) 要求 Agent 实际创建 `fibonacci.py`，实现 `print_fibonacci(n: int = 10) -> None`，以单个空格分隔输出从 0、1 开始的前 n 项，末尾换行。默认前 10 项为 `0 1 1 2 3 5 8 13 21 34`；n=0 打印空行，导入时不打印，直接运行脚本时打印默认序列。最终回答还须包含函数代码和运行结果，供文本评委检查。
+
+任务开启 `fresh_workspace: true`。注册时只存布尔标记；每次执行由 [trial.py](../evals/trial.py) 在评测实际 cwd 下创建全新 `.omt-evals/trials/trial-*/` 空目录，将绝对路径加入做题 instruction，并通过 Run.outputs.workspace 交给 grader。目录和失败产物均保留，不删除用户文件，不让上次成功的文件给下次加分。原有文本任务默认关闭此选项，指令不变。
+
+API 进程仍以 `/sandbox/workspace` 为 cwd；指令要求 Agent 的文件工具使用本次绝对路径、Bash 先进入本次目录。grader 的验证子进程确实以这个产物目录为 cwd，加载同一份 `fibonacci.py`。这验证的是同容器、同一目录中的文件可见性，不是新增 API 逐会话 chdir 或安全沙箱。
+
+评分名单同时选择：
+
+- `fibonacci_function`：独立读文件，在独立 Python 子进程验证默认、0/1/2/5/12 项、静默导入和脚本入口。没有文件、错误结果、只有完成声明或候选程序 5 秒超时均为 0 分；未提供合法 trial 目录是配置错误，记为缺分。候选代码会真正执行，仅用于可信测试环境。
+- `llm_correctness`：使用前述 OMT 新会话评委检查最终回答中的代码与说明，不把它当成文件落盘证明。两个分数独立报告，本任务完整通过应同时为 1。
+
+新增 Python 实现后先构建镜像，再注册 `coding` suite；注册会上传这道题，运行会额外调用评委，需显式操作：
+
+```bash
+./scripts/evals/setup.sh       # 选择 coding，或与其他 suite 多选
+./scripts/evals/run.sh --judge omt --trials 1 --max-concurrency 1 --judge-timeout 120
+```
+
+修改已注册任务的 fresh_workspace 标记属于 inputs 内容变更，不能通过只更新评分名单的 `--update-evaluators` 覆盖；应使用新的任务 ID/版本或明确管理云端基线。任务产物在容器命名卷中，suite 汇总报告仍写入宿主机 output；`.omt-evals/` 不进入 Git 或 Docker 构建上下文。
 
 ## OMT 作为 LLM 评委
 

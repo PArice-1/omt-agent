@@ -161,7 +161,8 @@ report = {"suite": suite, "thinking": settings["defaultThinkingLevel"],
           "trials": args[args.index("--trials") + 1],
           "max_concurrency": args[args.index("--max-concurrency") + 1],
           "timeout": args[args.index("--timeout") + 1],
-          "upload": "--no-upload" not in args,
+          "upload": "--no-upload" not in args and "--local" not in args,
+          "local": "--local" in args,
           "judge": args[args.index("--judge") + 1] if "--judge" in args else "none",
           "judge_timeout": args[args.index("--judge-timeout") + 1] if "--judge-timeout" in args else None,
           "artifact": Path("artifact.txt").read_text(), "cwd": str(Path.cwd())}
@@ -310,6 +311,8 @@ class EvalsScriptTests(unittest.TestCase):
             ("evals/setup.sh", ["--project", "../wrong"]),
             ("evals/setup.sh", ["--unknown"]),
             ("evals/run.sh", ["--trials", "0"]),
+            ("evals/run.sh", ["--suite", "../wrong"]),
+            ("evals/run.sh", ["--local", "--no-upload"]),
             ("evals/run.sh", ["--timeout", "nan"]),
             ("evals/run.sh", ["--timeout", "inf"]),
             ("evals/run.sh", ["--judge", "unknown"]),
@@ -414,6 +417,48 @@ class EvalsScriptTests(unittest.TestCase):
             _ = self.state().write_text(record)
             self.assertNotEqual(self.run_script("evals/run.sh").returncode, 0)
         self.assertEqual(self.events(), [])
+
+    def test_local_failure_does_not_submit_later_suites(self) -> None:
+        """本地基础设施故障后不再提交后续 suite，避免超时后台仍忙时产生级联 429。"""
+        self.assertEqual(self.setup_script().returncode, 0)
+        self.env["FAKE_RUN_FAIL"] = "alpha"
+        result = self.run_script("evals/run.sh", "--local")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("后续 suite 未提交", result.stdout)
+        reports = self.reports()
+        self.assertEqual(len(reports), 1)
+        self.assertEqual(runner.json_object(reports[0].read_text())["suite"], "alpha")
+
+    def test_first_local_run_needs_neither_registration_record_nor_langsmith_key(self) -> None:
+        """模型已经由 Web 配好时，首次本地评测不要求先上传 Dataset 来创建选择记录。"""
+        settings = runner.json_object(self.settings.read_text())
+        settings["defaultThinkingLevel"] = "high"
+        _ = self.settings.write_text(json.dumps(settings))
+        self.env["FAKE_MISSING_KEY"] = "1"
+        result = self.run_script("evals/run.sh", "--local", "--suite", "beta")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(self.state().exists())
+        self.assertFalse((self.base / "remote.jsonl").exists())
+        [path] = self.reports()
+        self.assertEqual(runner.json_object(path.read_text())["suite"], "beta")
+
+    def test_local_run_overrides_suite_without_credentials_or_changing_selection(self) -> None:
+        """公开脚本本地运行未选中的题集，不检查云端 key、不注册、不改保存记录。"""
+        setup = self.setup_script(choices=[("选择思考等级编号/名称", "high"),
+                                           ("选择 suite 编号/名称", "alpha"), ("确认注册", "yes")])
+        self.assertEqual(setup.returncode, 0, setup.stdout)
+        saved = self.state().read_bytes()
+        remote = (self.base / "remote.jsonl").read_bytes()
+        self.env["FAKE_MISSING_KEY"] = "1"
+        result = self.run_script("evals/run.sh", "--local", "--suite", "beta", "--suite", "beta")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        [path] = self.reports()
+        report = runner.json_object(path.read_text())
+        self.assertEqual(report["suite"], "beta")
+        self.assertTrue(report["local"])
+        self.assertFalse(report["upload"])
+        self.assertEqual(self.state().read_bytes(), saved)
+        self.assertEqual((self.base / "remote.jsonl").read_bytes(), remote)
 
     def test_run_uses_persisted_selection_config_and_unique_reports(self) -> None:
         setup = self.setup_script()

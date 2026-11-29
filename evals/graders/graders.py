@@ -11,6 +11,8 @@ from pydantic import TypeAdapter
 from tasks import EvaluatorNames
 
 from .code_evaluators import contains_expected, exact_match
+from .artifact_evaluators import fibonacci_function
+from .benchmark_evaluators import evalplus_tests, terminal_bench_tests
 from .llm_evaluators import LLMJudge, make_llm_correctness
 from .summary_evaluators import completion_rate
 
@@ -21,6 +23,9 @@ type SummaryEvaluator = Callable[[Sequence[Run], Sequence[Example]], EvaluationR
 EVALUATORS: dict[str, Evaluator] = {
     "exact_match": exact_match,
     "contains_expected": contains_expected,
+    "fibonacci_function": fibonacci_function,
+    "evalplus_tests": evalplus_tests,
+    "terminal_bench_tests": terminal_bench_tests,
 }
 SUMMARY_EVALUATORS: dict[str, SummaryEvaluator] = {"completion_rate": completion_rate}
 # Pydantic 支持含校验器的类型别名，TypeForm 未识别其运行时对象。
