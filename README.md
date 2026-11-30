@@ -36,7 +36,7 @@ Web 脚本管理本次创建的两个进程组，Ctrl+C 一起退出；已有端
 
 ## Docker 测试
 
-在装有 Docker Compose 的 Linux 机器上运行 `docker compose up --build -d --wait`，打开 http://127.0.0.1:3000。容器使用独立数据卷，不读取宿主机配置；远程访问和清理见 [Docker Linux 测试环境](docs/quickstart.md#docker-linux-测试环境)。
+根 Dockerfile 和 compose.yaml 只构建一个镜像、运行一个 `omt` 测试容器，包含 backend、evals 和完整前端，不包含 RAG。执行 `./scripts/evals/web.sh --build` 后打开 http://127.0.0.1:3000，API 可从宿主机 http://127.0.0.1:8000 访问。自动评测按 `./scripts/evals/setup.sh` → `./scripts/evals/web.sh` → `./scripts/evals/run.sh` 操作；配置及任务产物持久化，tasks/output 保留挂载。初始化会上传题目，评测会调用模型，详细流程、远程访问和清理见 [Docker Linux 测试环境](docs/quickstart.md#docker-linux-测试环境)。
 
 ## 可选知识库
 

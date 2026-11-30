@@ -1,0 +1,8 @@
+# Benchmark 资源按 SHA-256 校验，须保留上游原始字节，禁止自动转换行尾。
+evals/benchmarks/** -text
+
+# EvalPlus 部分原文件使用 CRLF；仅将其 CR 识别为行尾，仍检查其他空白错误。
+evals/benchmarks/vendor/** whitespace=cr-at-eol
+
+# 仅第三方快照保留其原有行尾空白和末尾空行；不改写已固定的上游资源。
+evals/benchmarks/terminal_bench/** whitespace=-blank-at-eol,-blank-at-eof

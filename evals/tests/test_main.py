@@ -1,6 +1,7 @@
 """串联注册命令与评测入口，只有 LangSmith 存储和 OMT 请求使用替身。"""
 
 import json
+import os
 from collections.abc import Iterator
 from pathlib import Path
 from typing import cast
@@ -9,7 +10,7 @@ from uuid import UUID, uuid4
 import pytest
 from langsmith import Client
 from langsmith.schemas import Dataset, Example, ExampleCreate
-from langsmith.utils import LangSmithNotFoundError
+from langsmith.utils import LangSmithError, LangSmithNotFoundError
 
 import main as cli
 import register_datasets
@@ -89,6 +90,35 @@ def test_register_then_run_and_report_by_suite(
     terminal = capsys.readouterr()
     assert "复用 1" in terminal.out
     assert "报告路径已存在" in terminal.err
+
+
+@pytest.mark.parametrize("register", [True, False], ids=["register", "evaluate"])
+@pytest.mark.parametrize("has_shell_key", [True, False], ids=["process-first", "file-fallback"])
+def test_entrypoint_loads_project_env_before_creating_client(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+    register: bool, has_shell_key: bool,
+) -> None:
+    """两个公开入口从脚本所在目录补充环境，且不覆盖已有进程值。"""
+    _ = (tmp_path / ".env").write_text("LANGSMITH_API_KEY=dotenv-test-key\n", encoding="utf-8")
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    _ = (elsewhere / ".env").write_text("LANGSMITH_API_KEY=wrong-cwd-key\n", encoding="utf-8")
+    monkeypatch.chdir(elsewhere)
+    monkeypatch.setenv("LANGSMITH_API_KEY", "process-test-key")
+    monkeypatch.delenv("PYTHON_DOTENV_DISABLED", raising=False)
+    if not has_shell_key:
+        monkeypatch.delenv("LANGSMITH_API_KEY")
+
+    def offline_client(**_kwargs: object) -> Client:
+        """在 SDK 建立连接前检查进程值，用受控错误结束入口。"""
+        assert os.environ["LANGSMITH_API_KEY"] == ("process-test-key" if has_shell_key else "dotenv-test-key")
+        raise LangSmithError("已读取测试环境")
+
+    entrypoint = register_datasets if register else cli
+    args = ["--suite", "smoke"] if register else ["--live", "--suite", "smoke", "--no-upload"]
+    monkeypatch.setattr(entrypoint, "Client", offline_client)
+    assert entrypoint.main(args) == 1
+    assert "已读取测试环境" in capsys.readouterr().err
 
 
 def test_main_requires_explicit_live_option() -> None:

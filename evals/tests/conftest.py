@@ -1,8 +1,17 @@
 """为 OMT 评测测试提供默认离线保护。"""
 
 import socket
+from pathlib import Path
 
 import pytest
+
+import eval_env
+
+
+@pytest.fixture(autouse=True)
+def isolate_eval_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """评测测试只允许从临时目录查找 .env，不读取使用者配置。"""
+    monkeypatch.setattr(eval_env, "__file__", str(tmp_path / "eval_env.py"))
 
 
 @pytest.fixture(autouse=True)

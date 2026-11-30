@@ -1,0 +1,10 @@
+{
+  "id": "print_fibonacci_v1",
+  "instruction": "请在任务目录创建 fibonacci.py，实现函数 print_fibonacci(n: int = 10) -> None，打印从 0、1 开始的前 n 项斐波那契数列。各项以单个空格分隔，末尾换行；n=0 时只打印换行。只要求支持非负整数 n。默认调用 print_fibonacci() 必须输出前 10 项：0 1 1 2 3 5 8 13 21 34。导入模块不得自动打印；直接执行 python fibonacci.py 时调用该函数打印默认的前 10 项。只使用 Python 标准库，并实际运行程序确认结果。最终回答请贴出完整函数代码和实际运行结果，供文本评委检查；不要只描述已完成。",
+  "expected_output": "fibonacci.py 中定义 print_fibonacci(n: int = 10) -> None；通过递推生成从 0、1 开始的前 n 项，以空格分隔并换行；n=0 为空行，默认 10 项为 0 1 1 2 3 5 8 13 21 34；使用 __name__ == '__main__' 保护直接运行入口，导入时无输出。",
+  "fresh_workspace": true,
+  "evaluators": [
+    "fibonacci_function",
+    "llm_correctness"
+  ]
+}

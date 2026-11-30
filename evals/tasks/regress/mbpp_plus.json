@@ -1,0 +1,52 @@
+[
+  {
+    "benchmark": "mbpp-plus-6",
+    "evaluators": [
+      "evalplus_tests"
+    ],
+    "expected_output": "solution.py 实现 differ_At_One_Bit_Pos，通过 Mbpp/6 的全部原始与扩展测试，不要求与参考实现代码相同。",
+    "fresh_workspace": true,
+    "id": "mbpp_plus_6_v0_2_0",
+    "instruction": "在本次任务目录创建 solution.py，按以下原始题意实现函数。保留原函数名称和参数约定，允许标准库；导入模块时不要执行示例或打印结果。请实际保存并自行验证文件。\n\n\"\"\"\nWrite a python function to check whether the two numbers differ at one bit position only or not.\nassert differ_At_One_Bit_Pos(13,9) == True\n\"\"\"\n"
+  },
+  {
+    "benchmark": "mbpp-plus-7",
+    "evaluators": [
+      "evalplus_tests"
+    ],
+    "expected_output": "solution.py 实现 find_char_long，通过 Mbpp/7 的全部原始与扩展测试，不要求与参考实现代码相同。",
+    "fresh_workspace": true,
+    "id": "mbpp_plus_7_v0_2_0",
+    "instruction": "在本次任务目录创建 solution.py，按以下原始题意实现函数。保留原函数名称和参数约定，允许标准库；导入模块时不要执行示例或打印结果。请实际保存并自行验证文件。\n\n\"\"\"\nWrite a function to find all words which are at least 4 characters long in a string.\nassert set(find_char_long('Please move back to stream')) == set(['Please', 'move', 'back', 'stream'])\n\"\"\"\n"
+  },
+  {
+    "benchmark": "mbpp-plus-8",
+    "evaluators": [
+      "evalplus_tests"
+    ],
+    "expected_output": "solution.py 实现 square_nums，通过 Mbpp/8 的全部原始与扩展测试，不要求与参考实现代码相同。",
+    "fresh_workspace": true,
+    "id": "mbpp_plus_8_v0_2_0",
+    "instruction": "在本次任务目录创建 solution.py，按以下原始题意实现函数。保留原函数名称和参数约定，允许标准库；导入模块时不要执行示例或打印结果。请实际保存并自行验证文件。\n\n\"\"\"\nWrite a function to find squares of individual elements in a list.\nassert square_nums([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])==[1, 4, 9, 16, 25, 36, 49, 64, 81, 100]\n\"\"\"\n"
+  },
+  {
+    "benchmark": "mbpp-plus-11",
+    "evaluators": [
+      "evalplus_tests"
+    ],
+    "expected_output": "solution.py 实现 remove_Occ，通过 Mbpp/11 的全部原始与扩展测试，不要求与参考实现代码相同。",
+    "fresh_workspace": true,
+    "id": "mbpp_plus_11_v0_2_0",
+    "instruction": "在本次任务目录创建 solution.py，按以下原始题意实现函数。保留原函数名称和参数约定，允许标准库；导入模块时不要执行示例或打印结果。请实际保存并自行验证文件。\n\n\"\"\"\nWrite a python function to remove first and last occurrence of a given character from the string.\nassert remove_Occ(\"hello\",\"l\") == \"heo\"\n\"\"\"\n"
+  },
+  {
+    "benchmark": "mbpp-plus-12",
+    "evaluators": [
+      "evalplus_tests"
+    ],
+    "expected_output": "solution.py 实现 sort_matrix，通过 Mbpp/12 的全部原始与扩展测试，不要求与参考实现代码相同。",
+    "fresh_workspace": true,
+    "id": "mbpp_plus_12_v0_2_0",
+    "instruction": "在本次任务目录创建 solution.py，按以下原始题意实现函数。保留原函数名称和参数约定，允许标准库；导入模块时不要执行示例或打印结果。请实际保存并自行验证文件。\n\n\"\"\"\nWrite a function to sort a given matrix in ascending order according to the sum of its rows.\nassert sort_matrix([[1, 2, 3], [2, 4, 5], [1, 1, 1]])==[[1, 1, 1], [1, 2, 3], [2, 4, 5]]\n\"\"\"\n"
+  }
+]

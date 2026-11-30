@@ -1,0 +1,264 @@
+{
+  "adapted": true,
+  "archives": {
+    "humaneval": {
+      "sha256": "272720b90ac375502c8ed23cd791c2a93dfb22a911641a494da74a426c09f101",
+      "url": "https://github.com/evalplus/humanevalplus_release/releases/download/v0.1.10/HumanEvalPlus.jsonl.gz",
+      "version": "v0.1.10"
+    },
+    "mbpp": {
+      "sha256": "af43697e8791c4c149bdfd6b489d8b5412507551ac20e28a439f650b8225db63",
+      "url": "https://github.com/evalplus/mbppplus_release/releases/download/v0.2.0/MbppPlus.jsonl.gz",
+      "version": "v0.2.0"
+    }
+  },
+  "cases": {
+    "humaneval-plus-0": {
+      "artifacts": [
+        "solution.py"
+      ],
+      "data": "evalplus/humaneval-plus-0.json",
+      "entry_point": "has_close_elements",
+      "family": "humaneval",
+      "instruction_sha256": "21f8944ae96cbefe54f710892810447e3229d7c899c2103cd8f6193d58165d40",
+      "revision": "v0.1.10",
+      "source_id": "HumanEval/0",
+      "timeout": 150
+    },
+    "humaneval-plus-1": {
+      "artifacts": [
+        "solution.py"
+      ],
+      "data": "evalplus/humaneval-plus-1.json",
+      "entry_point": "separate_paren_groups",
+      "family": "humaneval",
+      "instruction_sha256": "aaeb90d38cce71d3930d3077a97764c3e99192567f249edd611e066c40d18fa9",
+      "revision": "v0.1.10",
+      "source_id": "HumanEval/1",
+      "timeout": 150
+    },
+    "humaneval-plus-13": {
+      "artifacts": [
+        "solution.py"
+      ],
+      "data": "evalplus/humaneval-plus-13.json",
+      "entry_point": "greatest_common_divisor",
+      "family": "humaneval",
+      "instruction_sha256": "1c8582dade48ca64167a544c49bbf72a3a26f3d138aead8f756ea503eab8cbcc",
+      "revision": "v0.1.10",
+      "source_id": "HumanEval/13",
+      "timeout": 150
+    },
+    "humaneval-plus-27": {
+      "artifacts": [
+        "solution.py"
+      ],
+      "data": "evalplus/humaneval-plus-27.json",
+      "entry_point": "flip_case",
+      "family": "humaneval",
+      "instruction_sha256": "16f9e796b0cd44be0e4bfa84d83eb21632ed6d9acd0ec51715c85f24dcef63f8",
+      "revision": "v0.1.10",
+      "source_id": "HumanEval/27",
+      "timeout": 150
+    },
+    "humaneval-plus-31": {
+      "artifacts": [
+        "solution.py"
+      ],
+      "data": "evalplus/humaneval-plus-31.json",
+      "entry_point": "is_prime",
+      "family": "humaneval",
+      "instruction_sha256": "2260f06bf476a0d3f5ee27502885edb1272df8ffffa13b9909a31224b3264132",
+      "revision": "v0.1.10",
+      "source_id": "HumanEval/31",
+      "timeout": 150
+    },
+    "mbpp-plus-11": {
+      "artifacts": [
+        "solution.py"
+      ],
+      "data": "evalplus/mbpp-plus-11.json",
+      "entry_point": "remove_Occ",
+      "family": "mbpp",
+      "instruction_sha256": "6b8acddf61d04189ba7c4cfc88fd3d28fdf659d3e9535127ac102056d3032f56",
+      "revision": "v0.2.0",
+      "source_id": "Mbpp/11",
+      "timeout": 150
+    },
+    "mbpp-plus-12": {
+      "artifacts": [
+        "solution.py"
+      ],
+      "data": "evalplus/mbpp-plus-12.json",
+      "entry_point": "sort_matrix",
+      "family": "mbpp",
+      "instruction_sha256": "d872df2316a80d0f321e08d4ba4f4bb0a43b942a84642c9354e4cb927c1e5919",
+      "revision": "v0.2.0",
+      "source_id": "Mbpp/12",
+      "timeout": 150
+    },
+    "mbpp-plus-6": {
+      "artifacts": [
+        "solution.py"
+      ],
+      "data": "evalplus/mbpp-plus-6.json",
+      "entry_point": "differ_At_One_Bit_Pos",
+      "family": "mbpp",
+      "instruction_sha256": "ab8988a1df3da96122ef5ee2726083a75c79aeccc5c14d0f5d3b6b28fa83e251",
+      "revision": "v0.2.0",
+      "source_id": "Mbpp/6",
+      "timeout": 150
+    },
+    "mbpp-plus-7": {
+      "artifacts": [
+        "solution.py"
+      ],
+      "data": "evalplus/mbpp-plus-7.json",
+      "entry_point": "find_char_long",
+      "family": "mbpp",
+      "instruction_sha256": "6627c86e1b5a83b16e664161352dd4f763680c75aae3faa56d7468cea9918e0e",
+      "revision": "v0.2.0",
+      "source_id": "Mbpp/7",
+      "timeout": 150
+    },
+    "mbpp-plus-8": {
+      "artifacts": [
+        "solution.py"
+      ],
+      "data": "evalplus/mbpp-plus-8.json",
+      "entry_point": "square_nums",
+      "family": "mbpp",
+      "instruction_sha256": "c587ccbbf99d43c72a4189b13d2438408df3ab691d860b56e53f2151535e07f3",
+      "revision": "v0.2.0",
+      "source_id": "Mbpp/8",
+      "timeout": 150
+    },
+    "tb2-cancel-async-tasks": {
+      "artifacts": [
+        "run.py"
+      ],
+      "family": "terminal_bench",
+      "instruction_sha256": "a1b738344bf267fb9877b48ac7ca14aa4447af2bbd4ee1435bafe0711c764ef4",
+      "revision": "2fd12b88aafdd04a52c298e3940bcb189f9766d6",
+      "source_id": "cancel-async-tasks",
+      "timeout": 90
+    },
+    "tb2-log-summary-date-ranges": {
+      "artifacts": [
+        "summary.csv"
+      ],
+      "family": "terminal_bench",
+      "instruction_sha256": "46421bd7046cafdae3a3f71d61411545d6da8c6cdd33b2172b32f8f593a10cd7",
+      "revision": "2fd12b88aafdd04a52c298e3940bcb189f9766d6",
+      "source_id": "log-summary-date-ranges",
+      "timeout": 90
+    },
+    "tb2-multi-source-data-merger": {
+      "artifacts": [
+        "merged_users.parquet",
+        "conflicts.json"
+      ],
+      "family": "terminal_bench",
+      "instruction_sha256": "557d22739d3d4b86ede4e32648d0032c9b4bf3c045c55cca6f9052af9f635750",
+      "revision": "2fd12b88aafdd04a52c298e3940bcb189f9766d6",
+      "source_id": "multi-source-data-merger",
+      "timeout": 90
+    },
+    "tb2-regex-log": {
+      "artifacts": [
+        "regex.txt"
+      ],
+      "family": "terminal_bench",
+      "instruction_sha256": "39ea273e7cf46c9a259153c95e1b6e81e0d25b14587933e60e4317b09f83e283",
+      "revision": "2fd12b88aafdd04a52c298e3940bcb189f9766d6",
+      "source_id": "regex-log",
+      "timeout": 90
+    }
+  },
+  "original_sha256": {
+    "terminal_bench/cancel-async-tasks/environment/Dockerfile": "1ee7bdb4a7536f5f114c11a3ac6ff42790abfea901fcba6b2a8ea8685f19140e",
+    "terminal_bench/cancel-async-tasks/instruction.md": "23d22f7039b50682941652c716f96dac314b8585c32c133614cac77dc067f47e",
+    "terminal_bench/cancel-async-tasks/solution/solve.sh": "4938ca4ad5b7dcd36b414b42a1abb10c058ecefce7462b678f9bd05c9fae1844",
+    "terminal_bench/cancel-async-tasks/task.toml": "14db0675e04408f2133b0067e8dbddf66a1d6e7baf6b8d38bef8ecccfc4e58a8",
+    "terminal_bench/cancel-async-tasks/tests/test.py": "f533c0a64db068f582b4733c5b81f2e66b8fa52fcd3efa65752e6bd6d24780aa",
+    "terminal_bench/cancel-async-tasks/tests/test.sh": "79600a6b863def31b4daa008297423010cd2d6243e689d67503e118e4dc53397",
+    "terminal_bench/cancel-async-tasks/tests/test_outputs.py": "d6f510b51fafc81b4e9b5cc95535aa13491c8753e0e4171db42c45f4de460ee7",
+    "terminal_bench/log-summary-date-ranges/environment/Dockerfile": "b479f6e987b63a6ec118fa1691b8bb85c437b2a6a0fe63feab5ed7154957fdfc",
+    "terminal_bench/log-summary-date-ranges/environment/log_generator_deterministic.py": "beb6eff59979e9aa0be63ce8a0f1b0df1178f92871f04ba9f76fa70cf8beb81c",
+    "terminal_bench/log-summary-date-ranges/instruction.md": "c1d4516ad4ec2238209740eaf01291df9ab48b0028a3fc5df383c6f831453484",
+    "terminal_bench/log-summary-date-ranges/solution/solve.sh": "9f6a8ee8947bdf1c0f31b530b6194ae998d66841a3b785fa2e246ee840350ab6",
+    "terminal_bench/log-summary-date-ranges/task.toml": "9a9593673d6805ef3a301ea734e9c4dbaf80da1b37c0fe9d1f2ceea2a8c57e18",
+    "terminal_bench/log-summary-date-ranges/tests/test.sh": "4770437ea96c3cc84684b4f99d55fb148fcac09f9ea1e8ef49de487716e6c334",
+    "terminal_bench/log-summary-date-ranges/tests/test_outputs.py": "2fc06a6ce1944ad82f84fb437395fa75ed8c0eadd385b92e375c27e5bc9cb2b4",
+    "terminal_bench/multi-source-data-merger/environment/Dockerfile": "c95a40d3d35b473dc15ae1e8784ba7fb1725805c0583fc574dd2764325d75e4f",
+    "terminal_bench/multi-source-data-merger/environment/data/source_a/users.json": "75e51e2d3ab0bdba2269d7cf3757576f84f3ee2c13407d2db94289a5958a1778",
+    "terminal_bench/multi-source-data-merger/environment/data/source_b/users.csv": "8e87d16dc47d166edd8e56165955bad265b630d53d02762367c816affb5fa760",
+    "terminal_bench/multi-source-data-merger/environment/data/source_c/users.parquet": "23d1ea51c4170bdba53febb885a0f495e28de525a52667347b2932136b9a72fe",
+    "terminal_bench/multi-source-data-merger/instruction.md": "d1d28bb6e37f7a255a1b7f78aae8591f35c0494f33e4913392424ad954aab944",
+    "terminal_bench/multi-source-data-merger/solution/solve.sh": "1b3d0d50e31930d042495d48f4c8e95f1a9c1a979c803b7f7cec651322537e1e",
+    "terminal_bench/multi-source-data-merger/task.toml": "ee3964c0ee040f0a0cb121cefefbc15443d127684acb003fa5b61dd42f31c694",
+    "terminal_bench/multi-source-data-merger/tests/test.sh": "d5a00e64413c0e1ae452f38a1aa1a47c3ed7b4416bbfccae1a4c053025a336d1",
+    "terminal_bench/multi-source-data-merger/tests/test_outputs.py": "a070888930cf829aeca039771260b1386bda990ea805f313468d381ba3608ca5",
+    "terminal_bench/regex-log/environment/Dockerfile": "5f264ff0bf62a49aee3c6398447de5108df141e7a2ad35c6de8ef39fa62049c6",
+    "terminal_bench/regex-log/instruction.md": "4f7ac05e70cf9220ea0f1e5a052c5f908cd0fa884e847d80b0bd51bae2e96f9c",
+    "terminal_bench/regex-log/solution/solve.sh": "7e670d4f2b4bccb1e4db38f2a173e085ceda028c38167912b466b0a84fcc0999",
+    "terminal_bench/regex-log/task.toml": "6bc98525852755caf1fe34c174c2f10f4328adb4ce6c1968dcafe1c877e4e160",
+    "terminal_bench/regex-log/tests/test.sh": "4770437ea96c3cc84684b4f99d55fb148fcac09f9ea1e8ef49de487716e6c334",
+    "terminal_bench/regex-log/tests/test_outputs.py": "345c3bd09ab6f6fe8c8361a58c0a47bf0a13b3fcb38a5ac7824e44ff855e8f72"
+  },
+  "resources": {
+    "evalplus/humaneval-plus-0.json": "284484253b84aeba4e3c63c52731c2fa769849dc9fcef55327d069c8e186bc96",
+    "evalplus/humaneval-plus-1.json": "e9aaf1c0e597eed09143a317add608703f8f6ca859d9361b67a025cee09e9b08",
+    "evalplus/humaneval-plus-13.json": "8e7cc099e06abfee0c832411b5d21a8f1cd09e471260655d9d697d3fbeaed5b2",
+    "evalplus/humaneval-plus-27.json": "7d52e327d170397d96d5a3776e0df62648fc274408d085e1b1369492bf76948b",
+    "evalplus/humaneval-plus-31.json": "bc959896cc16be865d981b320d8c054d741dc952928988dce8729d9c2c49faa9",
+    "evalplus/mbpp-plus-11.json": "22fd9cd020984a9084c46fd7ff61fd40619d40f7c73d7a6ea4a69cbf0b6dd5a4",
+    "evalplus/mbpp-plus-12.json": "befa59c8697e18c4e5dc0f3fb72228a8391674f3b9a6bc4982c08fc807af2c82",
+    "evalplus/mbpp-plus-6.json": "daa93f5d1c5685a077a23b0834335d828bd3b340febfaf608d86755ab2b39b8c",
+    "evalplus/mbpp-plus-7.json": "c0e9d17e1e9566fdbd970a680f1e2efe8e6378d56f6de71cd88c3b60dca89725",
+    "evalplus/mbpp-plus-8.json": "337884f3bb948b7f912887564c6c1f42b5d1b9a501db1b8838781e35267c81cd",
+    "licenses/evalplus.txt": "fcc1f77fe5443b21bfc4dfcc3d66f7654f599b91582df771850e5e876986a103",
+    "licenses/human_eval.txt": "bcba3de214851cce46ed5af42d6698044616eeace887c3231bc7a20474ab639e",
+    "licenses/mbpp-notice.md": "a89f39fbb1c86cb9672e00dd070fb0d0d585d3304b501a1fee95084ad2b64d03",
+    "licenses/terminal_bench.txt": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+    "terminal_bench/cancel-async-tasks/environment/Dockerfile": "1ee7bdb4a7536f5f114c11a3ac6ff42790abfea901fcba6b2a8ea8685f19140e",
+    "terminal_bench/cancel-async-tasks/instruction.md": "da51b9cd768cd67dc311130b35ada1aaddcaa4df195645d7bdb6596eafe95c2d",
+    "terminal_bench/cancel-async-tasks/solution/solve.sh": "4938ca4ad5b7dcd36b414b42a1abb10c058ecefce7462b678f9bd05c9fae1844",
+    "terminal_bench/cancel-async-tasks/task.toml": "14db0675e04408f2133b0067e8dbddf66a1d6e7baf6b8d38bef8ecccfc4e58a8",
+    "terminal_bench/cancel-async-tasks/tests/test.py": "f533c0a64db068f582b4733c5b81f2e66b8fa52fcd3efa65752e6bd6d24780aa",
+    "terminal_bench/cancel-async-tasks/tests/test.sh": "624fdbd31e0c7f512f41ec4b0c7f82ed57b4c93ef00128022d81c8dc26999371",
+    "terminal_bench/cancel-async-tasks/tests/test_outputs.py": "d1e60ce67cdea8be97da2e0b6c3dce270c9c5319d4c38e8026c778efd15043ce",
+    "terminal_bench/log-summary-date-ranges/environment/Dockerfile": "b479f6e987b63a6ec118fa1691b8bb85c437b2a6a0fe63feab5ed7154957fdfc",
+    "terminal_bench/log-summary-date-ranges/environment/log_generator_deterministic.py": "d62d8d068e232b2f3130d0cca0a91ac15192242a386ed30febbcbae31470c654",
+    "terminal_bench/log-summary-date-ranges/instruction.md": "0d220a8ec960b6e58dece5d9f93848a586ecf20c1b769d2711007391ded94ae8",
+    "terminal_bench/log-summary-date-ranges/solution/solve.sh": "c9bbbbcf95aa6e27b48488a7946062d0ae839fd70dfcf988e878cff5cdaab38c",
+    "terminal_bench/log-summary-date-ranges/task.toml": "9a9593673d6805ef3a301ea734e9c4dbaf80da1b37c0fe9d1f2ceea2a8c57e18",
+    "terminal_bench/log-summary-date-ranges/tests/test.sh": "4d54cbc6d3fa78cb33e2f5248f6324fdea12b81bb9b5981ad266efef21548c1c",
+    "terminal_bench/log-summary-date-ranges/tests/test_outputs.py": "08cda5c7a01309236821418a59ba6563f73adfa4a4733618374a2d158b659615",
+    "terminal_bench/multi-source-data-merger/environment/Dockerfile": "c95a40d3d35b473dc15ae1e8784ba7fb1725805c0583fc574dd2764325d75e4f",
+    "terminal_bench/multi-source-data-merger/environment/data/source_a/users.json": "75e51e2d3ab0bdba2269d7cf3757576f84f3ee2c13407d2db94289a5958a1778",
+    "terminal_bench/multi-source-data-merger/environment/data/source_b/users.csv": "8e87d16dc47d166edd8e56165955bad265b630d53d02762367c816affb5fa760",
+    "terminal_bench/multi-source-data-merger/environment/data/source_c/users.parquet": "23d1ea51c4170bdba53febb885a0f495e28de525a52667347b2932136b9a72fe",
+    "terminal_bench/multi-source-data-merger/instruction.md": "4b1d1f660e0b03d3ac6361063c0c39a2b76bca0d34def15fd4432ba14a7ae93f",
+    "terminal_bench/multi-source-data-merger/solution/solve.sh": "4b2826b0a47a0f7902f921d1817b5a9d190a0d74dbe000a225d58fd0ec9f8d2b",
+    "terminal_bench/multi-source-data-merger/task.toml": "ee3964c0ee040f0a0cb121cefefbc15443d127684acb003fa5b61dd42f31c694",
+    "terminal_bench/multi-source-data-merger/tests/test.sh": "f97eccddf45c157a7c8248fa9cbd74459132e37f9cffb386e5fefcff38948b48",
+    "terminal_bench/multi-source-data-merger/tests/test_outputs.py": "142d9e1e055d2214d8290728c0849f4609098e37ea1b280fc72aa510383ddc65",
+    "terminal_bench/regex-log/environment/Dockerfile": "5f264ff0bf62a49aee3c6398447de5108df141e7a2ad35c6de8ef39fa62049c6",
+    "terminal_bench/regex-log/instruction.md": "a902d224b51602e06fc7bd67a505b76370cc87e0a481069bcb8ae0d51efa33a6",
+    "terminal_bench/regex-log/solution/solve.sh": "cca41b0fc15332570fab26b94fbf9fa8de09c4c0287209602ce56c48152ca81a",
+    "terminal_bench/regex-log/task.toml": "6bc98525852755caf1fe34c174c2f10f4328adb4ce6c1968dcafe1c877e4e160",
+    "terminal_bench/regex-log/tests/test.sh": "4d54cbc6d3fa78cb33e2f5248f6324fdea12b81bb9b5981ad266efef21548c1c",
+    "terminal_bench/regex-log/tests/test_outputs.py": "cbc2a1a3b25ef323785b76049c1a92364f9a3c01c84685192af516c21ff6f537",
+    "vendor/evalplus/__init__.py": "fd8bd103579e95d9a9114272caf122360d6957c5ee4d67dc047884fefe0c48c2",
+    "vendor/evalplus/config.py": "d27099cc275ae6e64fb2c440643fc3b5d0952d1633db646e206b538517ffe6f2",
+    "vendor/evalplus/eval/__init__.py": "3c833c39b842e33f251c83db4347e0a95191909f23b390c12d73ab29a28a4daf",
+    "vendor/evalplus/eval/_special_oracle.py": "92b126b907ee493121b55de06f6a34058b6e18adc8cf1c48737eedcd83f24cdd",
+    "vendor/evalplus/eval/utils.py": "5bf8925c8dd7c8f06b05c0ff4f28672e8e3b61d1b567b6a86b90e80bd8b780a4"
+  },
+  "schema_version": 1,
+  "source_revisions": {
+    "evalplus": "26d6d00bb1fd0fa37f39c99d5290da67891d1c5e",
+    "terminal_bench": "2fd12b88aafdd04a52c298e3940bcb189f9766d6"
+  }
+}

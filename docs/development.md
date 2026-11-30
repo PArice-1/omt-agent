@@ -22,11 +22,15 @@ uv sync --frozen --group eval --project knowledge_base # 需要运行评估测�
 
 脚本保留 CLI/API 的实际 cwd。MCP 默认关闭，安装插件也不会隐式启用；启用方式见 [插件接入](knowledge_base/plugin.md)。根目录不会自动加载 .env。
 
+## Docker 测试工作台
+
+根 Dockerfile/compose.yaml 构建一个包含 backend、evals 和完整前端的测试容器，不安装 RAG。`scripts/evals/setup.sh` 构建配置，`web.sh` 启动 Web/API，`run.sh` 运行所选评测；本机开发脚本保持原有行为。挂载、UID/GID、端口和执行语义见 [Docker 单容器测试工作台](evals.md#docker-单容器测试工作台)。真实构建与模型/云端交互不纳入默认离线检查。
+
 ## 默认离线检查
 
 ```bash
 python3 -m unittest discover -s tests -v
-shellcheck -x -P SCRIPTDIR scripts/*.sh scripts/lib/common.sh
+shellcheck -x -P SCRIPTDIR scripts/*.sh scripts/evals/*.sh scripts/lib/common.sh
 uv run --frozen --no-sync --project backend pytest -q backend/tests --tb=no
 uv run --frozen --no-sync --directory knowledge_base --group eval python -m unittest discover -s tests -v
 uv run --frozen --no-sync --directory knowledge_base --group eval python -m unittest discover -s evals/tests -v

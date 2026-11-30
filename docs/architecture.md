@@ -30,7 +30,9 @@ Web 脚本为 Next.js 注入与本次 API 端口一致的 OMT_BACKEND_URL，覆�
 
 模型认证、默认模型与会话库继续使用 `~/.omt`，迁移不改写用户数据，也不改变已有会话按工作目录归属的规则。不同进程的会话互斥仍不是跨进程锁，CLI/API 不应并发继续同一会话。
 
-Docker 测试入口使用独立命名卷存放容器内的 `~/.omt` 和 Agent 工作目录，不复用宿主机的数据。Next.js 与 API 共享容器网络命名空间，保持代理上游为回环地址；宿主机只发布回环 3000。启动、远程访问及删除测试数据见 [Docker Linux 测试环境](quickstart.md#docker-linux-测试环境)。
+Docker 测试入口统一为根 Dockerfile 和 compose.yaml：一个 `omt-test:latest` 运行镜像、一个 `omt` 容器，包含 backend、evals 和完整 Next.js 前端，不安装 knowledge_base/RAG。两套 Python 依赖仍由各自锁文件和虚拟环境管理。API 和 evals 都以 `/sandbox/workspace` 为 cwd，后者可直接检查 Agent 生成的文件；前端代理仍连接回环 API，宿主机只开放回环 3000/8000 以供浏览器和外部测试程序访问。容器主进程统一处理 API/前端启动、失败及退出清理。启动、远程访问及数据清理见 [Docker Linux 测试环境](quickstart.md#docker-linux-测试环境)。
+
+`scripts/evals/setup.sh` 默认构建并启动待命容器，交互配置模型、持久化思考等级、注册所选 suite；`web.sh` 启动同容器的 API 和前端；`run.sh` 检查模型就绪后开始真实评测，同配置下复用 Web 容器。`sandbox` 卷保存模型配置、历史和任务产物；题目 `evals/tasks/` 只读挂载，报告写回 `evals/output/`；不含凭据的本地选择记录放在被 Git 忽略的 `evals/.docker-evals/`。这是一套测试工作台，不提供安全隔离。固定 benchmark 的 14 道基础题统一收纳于 `tasks/regress/`；另有三个自建进阶 suite，通过独立 `challenge` 键绑定初始工程/输入和客观验收。两类执行型题目每个 trial 创建新目录，专用执行评分器检查实际产物；未开启该流程的文本任务仍共享 API cwd，文本评分器不判断文件结果。详见 [Docker 单容器测试工作台](evals.md#docker-单容器测试工作台)。
 
 ## 可选插件
 

@@ -13,6 +13,9 @@ from langsmith.utils import LangSmithNotFoundError
 from graders.graders import SUMMARY_EVALUATORS, evaluator_names, get_evaluators, grade_trial
 from graders.llm_evaluators import LLMJudge
 from tasks import SuiteConfig, dataset_name
+from trial import run_trial
+from benchmarks.catalog import get_case
+from challenges import get_challenge
 
 
 @dataclass(frozen=True)
@@ -64,7 +67,8 @@ async def run_suites(
     两者默认为 1，必须是正整数。suite 依次运行，不叠加并发；同一 trial 的
     评分器并发执行，OMT 会话隔离由 agent 保证。upload_runs 默认上传评测运行与评分，
     设为 False 仍读取远端 Dataset，但不会创建云端 Experiment。
-    judge 是启用 llm_correctness 时显式提供的独立评委，不发给被测 Agent。
+    judge 是启用 llm_correctness 时显式提供的评委，不把参考答案发给被测会话。
+    与被测 Agent 复用后端时，调用方负责限制两者的合计并发；CLI 已共用容量门限。
     """
     if type(trials) is not int or trials < 1:
         raise ValueError("trials 必须是正整数")
@@ -89,6 +93,22 @@ async def run_suites(
             raise ValueError(f"Dataset {name!r} 没有样例；请先运行 register_datasets.py")
         for example in examples:
             _ = evaluator_names(example, registry)
+            inputs = example.inputs or {}
+            key = inputs.get("benchmark")
+            if key is not None:
+                if not isinstance(key, str) or inputs.get("fresh_workspace") is not True:
+                    raise ValueError("benchmark 需要字符串键和 fresh_workspace=true")
+                instruction = inputs.get("instruction")
+                if not isinstance(instruction, str):
+                    raise ValueError("benchmark 缺少 instruction")
+                _ = get_case(key, instruction=instruction)
+            challenge = inputs.get("challenge")
+            if challenge is not None:
+                instruction = inputs.get("instruction")
+                if (not isinstance(challenge, str) or not isinstance(instruction, str)
+                        or inputs.get("fresh_workspace") is not True or key is not None):
+                    raise ValueError("challenge 要求字符串键和指令、新目录，且不能与 benchmark 共存")
+                _ = get_challenge(challenge, instruction=instruction)
         datasets[suite] = dataset, examples
 
     async def target(inputs: Mapping[str, object]) -> dict[str, str]:
@@ -96,7 +116,16 @@ async def run_suites(
         instruction = inputs.get("instruction")
         if not isinstance(instruction, str):
             raise ValueError("Dataset 样例缺少字符串 instruction")
-        return {"answer": await agent(instruction)}
+        fresh_workspace = inputs.get("fresh_workspace", False)
+        if type(fresh_workspace) is not bool:
+            raise ValueError("Dataset 样例的 fresh_workspace 必须是布尔值")
+        key = inputs.get("benchmark")
+        if key is not None and not isinstance(key, str):
+            raise ValueError("benchmark 必须是字符串")
+        challenge = inputs.get("challenge")
+        if challenge is not None and not isinstance(challenge, str):
+            raise ValueError("challenge 必须是字符串")
+        return await run_trial(instruction, agent, fresh_workspace=fresh_workspace, benchmark=key, challenge=challenge)
 
     dispatcher = partial(grade_trial, registry=registry)
     reports: dict[str, SuiteResult] = {}

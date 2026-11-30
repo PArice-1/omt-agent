@@ -1,0 +1,52 @@
+[
+  {
+    "benchmark": "humaneval-plus-0",
+    "evaluators": [
+      "evalplus_tests"
+    ],
+    "expected_output": "solution.py 实现 has_close_elements，通过 HumanEval/0 的全部原始与扩展测试，不要求与参考实现代码相同。",
+    "fresh_workspace": true,
+    "id": "humaneval_plus_0_v0_1_10",
+    "instruction": "在本次任务目录创建 solution.py，按以下原始题意实现函数。保留原函数名称和参数约定，允许标准库；导入模块时不要执行示例或打印结果。请实际保存并自行验证文件。\n\nfrom typing import List\n\n\ndef has_close_elements(numbers: List[float], threshold: float) -> bool:\n    \"\"\" Check if in given list of numbers, are any two numbers closer to each other than\n    given threshold.\n    >>> has_close_elements([1.0, 2.0, 3.0], 0.5)\n    False\n    >>> has_close_elements([1.0, 2.8, 3.0, 4.0, 5.0, 2.0], 0.3)\n    True\n    \"\"\"\n"
+  },
+  {
+    "benchmark": "humaneval-plus-1",
+    "evaluators": [
+      "evalplus_tests"
+    ],
+    "expected_output": "solution.py 实现 separate_paren_groups，通过 HumanEval/1 的全部原始与扩展测试，不要求与参考实现代码相同。",
+    "fresh_workspace": true,
+    "id": "humaneval_plus_1_v0_1_10",
+    "instruction": "在本次任务目录创建 solution.py，按以下原始题意实现函数。保留原函数名称和参数约定，允许标准库；导入模块时不要执行示例或打印结果。请实际保存并自行验证文件。\n\nfrom typing import List\n\n\ndef separate_paren_groups(paren_string: str) -> List[str]:\n    \"\"\" Input to this function is a string containing multiple groups of nested parentheses. Your goal is to\n    separate those group into separate strings and return the list of those.\n    Separate groups are balanced (each open brace is properly closed) and not nested within each other\n    Ignore any spaces in the input string.\n    >>> separate_paren_groups('( ) (( )) (( )( ))')\n    ['()', '(())', '(()())']\n    \"\"\"\n"
+  },
+  {
+    "benchmark": "humaneval-plus-13",
+    "evaluators": [
+      "evalplus_tests"
+    ],
+    "expected_output": "solution.py 实现 greatest_common_divisor，通过 HumanEval/13 的全部原始与扩展测试，不要求与参考实现代码相同。",
+    "fresh_workspace": true,
+    "id": "humaneval_plus_13_v0_1_10",
+    "instruction": "在本次任务目录创建 solution.py，按以下原始题意实现函数。保留原函数名称和参数约定，允许标准库；导入模块时不要执行示例或打印结果。请实际保存并自行验证文件。\n\n\n\ndef greatest_common_divisor(a: int, b: int) -> int:\n    \"\"\" Return a greatest common divisor of two integers a and b\n    >>> greatest_common_divisor(3, 5)\n    1\n    >>> greatest_common_divisor(25, 15)\n    5\n    \"\"\"\n"
+  },
+  {
+    "benchmark": "humaneval-plus-27",
+    "evaluators": [
+      "evalplus_tests"
+    ],
+    "expected_output": "solution.py 实现 flip_case，通过 HumanEval/27 的全部原始与扩展测试，不要求与参考实现代码相同。",
+    "fresh_workspace": true,
+    "id": "humaneval_plus_27_v0_1_10",
+    "instruction": "在本次任务目录创建 solution.py，按以下原始题意实现函数。保留原函数名称和参数约定，允许标准库；导入模块时不要执行示例或打印结果。请实际保存并自行验证文件。\n\n\n\ndef flip_case(string: str) -> str:\n    \"\"\" For a given string, flip lowercase characters to uppercase and uppercase to lowercase.\n    >>> flip_case('Hello')\n    'hELLO'\n    \"\"\"\n"
+  },
+  {
+    "benchmark": "humaneval-plus-31",
+    "evaluators": [
+      "evalplus_tests"
+    ],
+    "expected_output": "solution.py 实现 is_prime，通过 HumanEval/31 的全部原始与扩展测试，不要求与参考实现代码相同。",
+    "fresh_workspace": true,
+    "id": "humaneval_plus_31_v0_1_10",
+    "instruction": "在本次任务目录创建 solution.py，按以下原始题意实现函数。保留原函数名称和参数约定，允许标准库；导入模块时不要执行示例或打印结果。请实际保存并自行验证文件。\n\n\n\ndef is_prime(n):\n    \"\"\"Return true if a given number is prime, and false otherwise.\n    >>> is_prime(6)\n    False\n    >>> is_prime(101)\n    True\n    >>> is_prime(11)\n    True\n    >>> is_prime(13441)\n    True\n    >>> is_prime(61)\n    True\n    >>> is_prime(4)\n    False\n    >>> is_prime(1)\n    False\n    \"\"\"\n"
+  }
+]

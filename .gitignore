@@ -19,6 +19,11 @@ playwright-report/
 test-results/
 *.tsbuildinfo
 
+# Docker 评测的本地选择记录与报告（选择记录不含凭据）
+/evals/.docker-evals/
+/evals/output/
+.omt-evals/
+
 # Local configuration and credentials
 .env
 .env.*

@@ -81,6 +81,7 @@ def test_failed_session_does_not_send_instruction(
 
 
 @pytest.mark.parametrize(("response", "match"), [
+    ((429, b"private details"), "提交指令.*HTTP 429"),
     ((200, b"not json"), "提交指令.*JSON"),
     ((200, b'{"status":"completed","answer":null}'), "提交指令.*answer"),
     ((200, b'{"status":"failed","answer":"partial"}'), "提交指令.*completed"),
@@ -91,8 +92,11 @@ def test_run_errors_are_not_returned_as_answers(
 ) -> None:
     """请求失败或响应不符合契约时抛出异常，且不重发有副作用的请求。"""
     requests = fake_http(monkeypatch, [(201, b'{"session_id":"session-1"}'), response])
-    with pytest.raises(OmtAdapterError, match=match):
+    with pytest.raises(OmtAdapterError, match=match) as exc_info:
         _ = asyncio.run(run_omt("hello", base_url=BASE_URL))
+    assert exc_info.value.session_id == "session-1"
+    assert exc_info.value.status_code == (429 if isinstance(response, tuple) and response[0] == 429 else None)
+    assert "private details" not in str(exc_info.value)
     assert requests == [(SESSIONS_URL, {}), (f"{SESSIONS_URL}/session-1/runs", {"message": "hello"})]
 
 

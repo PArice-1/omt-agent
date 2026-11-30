@@ -8,7 +8,13 @@ from httpx2 import AsyncClient, HTTPStatusError, RequestError, TimeoutException
 
 
 class OmtAdapterError(RuntimeError):
-    """OMT 请求或响应无效；调用方不能将它当成正常回答判分。"""
+    """OMT 请求或响应无效；保留安全阶段、HTTP 状态和已创建会话，便于诊断但不自动重试。"""
+
+    def __init__(self, message: str, *, status_code: int | None = None, session_id: str | None = None) -> None:
+        """message 只能来自本适配器的安全常量，不包含服务端正文；其余字段仅供记录/人工恢复。"""
+        super().__init__(message)
+        self.status_code: int | None = status_code
+        self.session_id: str | None = session_id
 
 
 async def run_omt(
@@ -42,15 +48,20 @@ async def run_omt(
         if not isinstance(session_id, str) or not session_id.strip():
             raise OmtAdapterError("创建会话失败：响应缺少有效的 session_id")
 
-        result = await _post_json(
-            client, f"{sessions_url}/{quote(session_id, safe='')}/runs",
-            {"message": instruction}, operation="提交指令",
-        )
+        try:
+            result = await _post_json(
+                client, f"{sessions_url}/{quote(session_id, safe='')}/runs",
+                {"message": instruction}, operation="提交指令",
+            )
+        except OmtAdapterError as exc:
+            # 非流式请求超时不表示后台取消；保留会话 ID，禁止丢失关联后再次做题。
+            exc.session_id = session_id
+            raise
     if result.get("status") != "completed":
-        raise OmtAdapterError("提交指令失败：运行状态不是 completed")
+        raise OmtAdapterError("提交指令失败：运行状态不是 completed", session_id=session_id)
     answer = result.get("answer")
     if not isinstance(answer, str):
-        raise OmtAdapterError("提交指令失败：响应缺少文本 answer")
+        raise OmtAdapterError("提交指令失败：响应缺少文本 answer", session_id=session_id)
     return answer
 
 
@@ -63,7 +74,7 @@ async def _post_json(
         _ = response.raise_for_status()
         data = cast(object, response.json())
     except HTTPStatusError as exc:
-        raise OmtAdapterError(f"{operation}失败：HTTP {exc.response.status_code}") from None
+        raise OmtAdapterError(f"{operation}失败：HTTP {exc.response.status_code}", status_code=exc.response.status_code) from None
     except TimeoutException:
         raise OmtAdapterError(f"{operation}失败：请求超时") from None
     except RequestError:
