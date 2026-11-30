@@ -19,6 +19,7 @@
 | 空会话跨应用首轮 | 只创建索引，不执行；重新打开应用 | 读取历史为空，重启后能开始首轮，不把无检查点误判为未完成历史 | 同上 |
 | 不存在、跨目录和未完成 | 临时库包含其他目录记录，以及 HumanMessage 结尾的真实检查点 | 列表过滤目录，跨目录及不存在返回 404；未完成返回 409，不调用模型 | test_http_missing_foreign_and_incomplete_sessions |
 | 工具失败和存储错误 | 工具抛带测试私有标记的异常；随后删除临时 sessions 表 | 执行 502 带 run_id，不暴露原文；同会话重试 409；列表存储错误 503，不暴露 SQL/路径 | test_http_errors_are_sanitized_and_failed_run_is_not_retried |
+| 模型拒绝执行 | 假模型抛带测试私有内容的 SDK 认证异常 | HTTP 仍返回脱敏 502；后台日志包含同一 run_id、异常类型及数字状态，不回显提示、密钥或上游错误正文 | test_failed_model_run_logs_only_safe_diagnostics |
 | 完成后更新时间失败 | 工具/模型执行正常，只让 Store 更新时间抛 SQLite 异常 | 200 completed 保留回答与已提交历史，warnings 明确部分失败，不诱导重跑 | test_timestamp_failure_returns_completed_with_warning |
 | 同会话互斥、全局容量 | 异步工具等待期间对同/不同 ID 再次运行；全局上限分别为 1、2 | 同 ID session_busy；满载 capacity_exceeded；上限 2 时其他会话独立完成，不混入第一会话消息 | test_manager_concurrency_cancellation_and_shutdown |
 | 取消与关闭 | 取消等待工具的任务，或调用 Manager.aclose | 工具 finally 执行，任务终止，容量释放；关闭后拒绝新运行，检查点连接在 Manager 清理后退出 | 同上 |
