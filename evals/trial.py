@@ -9,6 +9,7 @@ import sys
 
 from benchmarks import prepare_case
 from benchmarks.catalog import get_case
+from challenges import get_challenge, prepare_challenge
 from omt_adapter import OmtAdapterError
 
 
@@ -32,7 +33,7 @@ def trial_root() -> Path:
 
 async def run_trial(
     instruction: str, agent: Callable[[str], Awaitable[str]], *, fresh_workspace: bool = False,
-    benchmark: str | None = None,
+    benchmark: str | None = None, challenge: str | None = None,
 ) -> dict[str, str]:
     """执行一次 Agent 调用，原样保留回答；新目录模式额外返回 workspace。
 
@@ -41,7 +42,12 @@ async def run_trial(
     也不提供安全隔离。失败和成功目录均保留供排查，不清理其他目录或用户文件。
     benchmark 默认 None；指定时必须是固定清单中的键且开启新目录，做题前复制/生成
     官方输入并返回基线哈希，给 Agent 提供当前评测解释器，但不提供参考解或测试答案。
+    challenge 默认 None，为自建进阶题准备初始工程；与 benchmark 互斥，同样要求新目录。
     """
+    if challenge is not None:
+        if benchmark is not None or not fresh_workspace:
+            raise ValueError("challenge 要求新目录，且不能同时指定 benchmark")
+        _ = get_challenge(challenge, instruction=instruction)
     if benchmark is not None:
         if not fresh_workspace:
             raise ValueError("benchmark 必须开启 fresh_workspace")
@@ -52,9 +58,14 @@ async def run_trial(
         root.mkdir(parents=True, exist_ok=True, mode=0o700)
         workspace = Path(tempfile.mkdtemp(prefix="trial-", dir=root))
         outputs["workspace"] = str(workspace)
-        if benchmark is not None:
-            hashes = await to_thread(prepare_case, benchmark, workspace)
-            outputs["benchmark"] = benchmark
+        if benchmark is not None or challenge is not None:
+            if challenge is not None:
+                hashes = await to_thread(prepare_challenge, challenge, workspace)
+                outputs["challenge"] = challenge
+            else:
+                assert benchmark is not None
+                hashes = await to_thread(prepare_case, benchmark, workspace)
+                outputs["benchmark"] = benchmark
             outputs["fixture_hashes"] = json.dumps(hashes, sort_keys=True)
             instruction = ("任务 Python 解释器（已安装所需依赖，JSON 字符串）：" + json.dumps(sys.executable)
                            + "\n可直接用此解释器运行代码；不要修改输入文件或访问评价资源。\n\n" + instruction)

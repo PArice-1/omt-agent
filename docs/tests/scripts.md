@@ -100,6 +100,8 @@ uv run --frozen --no-sync python -m pytest tests -q
 
 [test_benchmarks.py](../../evals/tests/test_benchmarks.py) 逐题串联本地 runner、真实产物和上游执行器，要求 14 个官方参考解全过，缺文件与错误文件全不过。验证全部 base/plus 输入确实被执行、输入修改为 0 分、产物与测试副本分离、重复 trial 不复用成功、资源损坏在请求模型前失败、进程超时不沿用旧报告，以及本地 CLI 不创建云端客户端或加载凭据。补充传输失败后保留原 trial 目录/会话关联、停止提交其他任务并标记 skipped，任意第三方异常不泄露原文；非 UTF-8 候选文件为 0 分而非框架缺分。注册及真实 SDK runner 的替身存储保留 benchmark 绑定。异步取消的慢启动回归启动真实测试进程，延迟 800ms 后才开始任务，确保开始后发送 SIGINT 并观察清理，不依赖固定 sleep。全部使用临时目录，不调用真实模型。默认 pytest testpaths 限定 tests，避免误收集资源目录中的第三方验收测试。
 
+[test_challenges.py](../../evals/tests/test_challenges.py) 通过公开任务加载、本地 runner、CLI 和真实 SDK runner 的存储替身，验证 `regress` 完整保留 14 题及三个新 suite 独立发现。三道进阶题的参考实现必须通过真实客观验收，初始工程或缺答案不能通过；不可变材料变更为 0 分，资源损坏在调用 Agent 前拒绝，候选验证只在副本中生成数据库。针对性错误候选覆盖事件冲突被吞掉、透支、故障注入未生效、输入前缀改写漏检、异步结果丢失以及重复取消打断清理。云端注册真实写入 `challenge` 和新目录标记后，经 SDK target 准备材料并评分；本地 CLI 不创建云端客户端或读取凭据。所有数据库、并行进程和报告均由测试在临时目录创建，不请求真实模型或 LangSmith。任务契约和验收范围见 [Agent 进阶题集](../evals-agent-boundary.md)。
+
 ### 三脚本构建配置、Web 与执行
 
 入口统一在 [scripts/evals](../../scripts/evals/)：

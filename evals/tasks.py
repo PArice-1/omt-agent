@@ -40,10 +40,17 @@ class Task(BaseModel):
     fresh_workspace: bool = Field(default=False, strict=True)
     # 固定 benchmark 清单中的键；与指令一起注册，不能由云端指令指定任意测试脚本。
     benchmark: str | None = Field(default=None, pattern=r"^[a-z0-9][a-z0-9_-]*$", strict=True)
+    # 自建进阶题的版本键；与公开 benchmark 分开绑定，不能同时指定。
+    challenge: str | None = Field(default=None, pattern=r"^[a-z0-9][a-z0-9_-]*$", strict=True)
 
     @model_validator(mode="after")
     def validate_benchmark(self) -> "Task":
-        """benchmark 必须启用新目录；本地读取时验证题意、资源和依赖，避免请求模型后才发现错配。"""
+        """执行型任务必须启用新目录并绑定固定题意，避免请求模型后才发现错配。"""
+        if self.challenge is not None:
+            if self.benchmark is not None or not self.fresh_workspace:
+                raise ValueError("challenge 必须开启 fresh_workspace，且不能同时指定 benchmark")
+            from challenges import get_challenge
+            _ = get_challenge(self.challenge, instruction=self.instruction)
         if self.benchmark is not None:
             if not self.fresh_workspace:
                 raise ValueError("benchmark 必须开启 fresh_workspace")
@@ -178,6 +185,8 @@ def register_dataset(
             inputs["fresh_workspace"] = True
         if task.benchmark is not None:
             inputs["benchmark"] = task.benchmark
+        if task.challenge is not None:
+            inputs["challenge"] = task.challenge
         reference = {"answer": task.expected_output}
         metadata = {"task_id": task.id, "evaluators": task.evaluators}
         if (example := existing.get(task.id)) is None:

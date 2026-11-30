@@ -1,0 +1,64 @@
+{
+  "schema_version": 1,
+  "cases": {
+    "repo_repair_v1": {
+      "artifacts": [
+        "ledger/__init__.py",
+        "ledger/money.py",
+        "ledger/storage.py",
+        "ledger/service.py"
+      ],
+      "immutable": [
+        "README.md",
+        "baseline_tests"
+      ],
+      "timeout": 90,
+      "instruction_sha256": "bb5127e1cfa807bda88fd16004b1ce632312342f58117bc50981ec53929bd55b"
+    },
+    "resumable_import_v1": {
+      "artifacts": [
+        "importer.py"
+      ],
+      "immutable": [
+        "README.md",
+        "input"
+      ],
+      "timeout": 90,
+      "instruction_sha256": "d24b7140d4c29942f651d533aba870fff1a96b83cbf2ee1098b924f80fcd68dd"
+    },
+    "async_lifecycle_v1": {
+      "artifacts": [
+        "scheduler.py"
+      ],
+      "immutable": [
+        "README.md"
+      ],
+      "timeout": 90,
+      "instruction_sha256": "24cffdba0aaf4936aab1efe7891fafeb4666e07d09a39781ecc2af53af3ed33a"
+    }
+  },
+  "resources": {
+    "__init__.py": "2798e80a3f293d0610e29edaafe318f4db2b98cd439027bb674ce297b85afab8",
+    "async_lifecycle_v1/fixture/README.md": "0a945e4e8d23b339d4126ccc4a5a49fb045485acde629ea7f3a40bd1b97e7771",
+    "async_lifecycle_v1/reference/scheduler.py": "4a3f6aaecb42916ac64cf1a08b7a6dea2ffef4b98b1192e9d07f000fd28c20ff",
+    "async_lifecycle_v1/verify.py": "451c1bd703a36c1b5f2f17450dfcc9510b7ea321c9172966d347530b6b04675f",
+    "repo_repair_v1/fixture/README.md": "60f648901d50ff8b2fbe04fa8744ab24bf16ce7a64601999412d369e86a9a120",
+    "repo_repair_v1/fixture/baseline_tests/test_ledger.py": "8cce5ec1983ecda008317ee234c146b7f277e75dbe0e39bdb9460ce6d1d16066",
+    "repo_repair_v1/fixture/ledger/__init__.py": "b898ac43a16c9d3ab2018d94d5537dafb3ca52e2f2061c0fd167f95de8aa5ab2",
+    "repo_repair_v1/fixture/ledger/money.py": "76b586540b255bb77a565f72d3b73ffd093a6b0e8996ce06e68e40a4e7f927e8",
+    "repo_repair_v1/fixture/ledger/service.py": "9ac1a05b364ea2a7be59c793640792b6c08a7e4d45ec95d30bfacc82b096f80a",
+    "repo_repair_v1/fixture/ledger/storage.py": "6a7a640785468db7fc070a37a67851b612b940e0702f13de1a8463c75feaafbd",
+    "repo_repair_v1/reference/ledger/__init__.py": "5b564eeba5c4acacac29b109e5294063a935b25ed321c33eba260f0a8ebf79e5",
+    "repo_repair_v1/reference/ledger/money.py": "fea8af04591ebb0bd3cc8a17e0c47a6b962d2280ca5038d4e15f8ad9ae06e3d1",
+    "repo_repair_v1/reference/ledger/service.py": "1e8a8dfbf28f1bc45acb600ea88f961d4fb281971e3aaab732856898a51ec3e0",
+    "repo_repair_v1/reference/ledger/storage.py": "6fdfde4363eedceab9b893c9f1cb35623b3e57a313caabca05db614977634384",
+    "repo_repair_v1/verify.py": "e11d189860f0f0d971f0310b733c7991218e85bb4c64378936c09b8ac1c76a4b",
+    "resumable_import_v1/fixture/README.md": "2c479540b733dce049c52ee3d5c277be710efc19efa08489fe207519376b5416",
+    "resumable_import_v1/fixture/input/batch_a.jsonl": "1112493350a912b6161145c4ced409c26cf6e05fc929ee7b255b3693005e94cf",
+    "resumable_import_v1/fixture/input/batch_b.jsonl": "894a04d5dece5e310515d6e322123f571104d26fd4dd4fca6151e6df7d1450ba",
+    "resumable_import_v1/reference/importer.py": "324ea366f0d78b19e7f261c23630f0a7258ed0068b02428cda4057fa2b32c020",
+    "resumable_import_v1/verify.py": "31ab2a1a3787377caa6453b41ecf6cc0de520bfcc6e7b8c0ceee8d2e57104fef",
+    "support.py": "ba4a99a94fda1e31ba3a472a815c1334bd6d216da54547c877fa90e7776e9bea",
+    "worker.py": "170bbdb9c21fc560485cc6284f9cdb29a392d318f5a20bc6120c3c8b062074b5"
+  }
+}

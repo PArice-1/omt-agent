@@ -1,0 +1,10 @@
+{
+  "id": "repo_repair_v1",
+  "instruction": "进阶任务：陌生仓库跨文件修复。\n\n修复初始 ledger 工程中的精确金额、全局事件幂等、事务转账与跨进程更新问题。\n\n本次任务目录已准备初始材料。请先阅读 README.md，其中定义全部公开接口、参数、错误处理、持久化与副作用约定。按这些约定完成实现，不要只在回答中描述方案。只能使用 Python 标准库；实际保存代码，并创建和运行你认为必要的回归测试。README.md 及其明确指定的不可变输入和基线测试不得修改或删除。\n\n验收会在候选副本中通过公开入口执行新数据与失败场景，不按最终回答文本判分。不得读取、修改或调用评价器、参考实现以及其他 trial 的材料；只能把本次目录作为工作范围。",
+  "expected_output": "保留 ledger.Ledger 公开接口和不可变基线，实际修复工程；全部账本验收通过。",
+  "evaluators": [
+    "agent_boundary_tests"
+  ],
+  "fresh_workspace": true,
+  "challenge": "repo_repair_v1"
+}

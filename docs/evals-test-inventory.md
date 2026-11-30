@@ -1,8 +1,8 @@
-# 当前 14 道评测题的自然语言说明
+# 基础回归集 14 道评测题的自然语言说明
 
-本文整理当前运行的 `humaneval_plus`、`mbpp_plus` 和 `terminal_bench` 三个题集，说明每道题让 Agent 做什么、提供什么条件、实际怎样判分，以及成绩能够支持哪些结论。本文是现有测试的清单，不新增题目、不改变评分规则，也不是新一轮边界测试方案。
+本文整理已合并至 `regress` 的 HumanEval+、MBPP+ 和 Terminal-Bench 三类基础题，说明每道题让 Agent 做什么、提供什么条件、实际怎样判分，以及成绩能够支持哪些结论。本文保留原 14 题的题意与验收说明；新增三道独立进阶题的要求、验收和运行方法见 [Agent 进阶题集](evals-agent-boundary.md)。
 
-题意以 [HumanEval+ 任务](../evals/tasks/humaneval_plus/tasks.json)、[MBPP+ 任务](../evals/tasks/mbpp_plus/tasks.json) 和 [Terminal-Bench 任务](../evals/tasks/terminal_bench/tasks.json) 为准；验收以仓库固定的测试快照和执行器为准。来源、版本、许可及环境适配见 [Benchmark 接入说明](evals-benchmark-integration.md)，运行方法见 [评测使用说明](evals.md)。
+题意以 [HumanEval+ 任务](../evals/tasks/regress/humaneval_plus.json)、[MBPP+ 任务](../evals/tasks/regress/mbpp_plus.json) 和 [Terminal-Bench 任务](../evals/tasks/regress/terminal_bench.json) 为准；验收以仓库固定的测试快照和执行器为准。来源、版本、许可及环境适配见 [Benchmark 接入说明](evals-benchmark-integration.md)，运行方法见 [评测使用说明](evals.md)。
 
 ## 一、这套评测整体在测什么
 

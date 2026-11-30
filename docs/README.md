@@ -16,5 +16,7 @@
 | 启动与安装脚本测试 | [脚本测试](tests/scripts.md) |
 | 用 LangSmith 评测 OMT、注册 suite 与查看报告 | [OMT 评测](evals.md) |
 | 14 题公开 benchmark、输入准备、执行评分与复现 | [Benchmark 接入](evals-benchmark-integration.md) |
+| 基础回归集 14 道题的自然语言说明、实际验收与能力边界 | [评测题目清单](evals-test-inventory.md) |
+| 三道 Agent 进阶题、客观验收和回归集迁移 | [Agent 进阶题集](evals-agent-boundary.md) |
 
 各模块 README 保留使用说明；架构、接口与专题文档统一在本目录维护。已有专题中的 uv/npm 命令按对应模块目录执行，根目录命令见开发说明。

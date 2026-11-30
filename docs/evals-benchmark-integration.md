@@ -1,6 +1,6 @@
 # 固定 Benchmark 资源与执行
 
-本文说明从公开 benchmark 导入的 **14 题改编子集**，不是自造题，也不是官方全量榜单。模型/工具调用仍由 OMT 执行。各题的自然语言要求、实际验收范围和成绩解释见 [评测题目清单](evals-test-inventory.md)。题目 JSON 在 [tasks](../evals/tasks/)；固定来源、原始与导入后 SHA-256 在 [manifest.json](../evals/benchmarks/manifest.json)。
+本文说明已收纳为 `regress` suite 的 **14 题公开 benchmark 改编子集**，不是自造题，也不是官方全量榜单。自建的三道进阶题另见 [Agent 进阶题集](evals-agent-boundary.md)。模型/工具调用仍由 OMT 执行。各题的自然语言要求、实际验收范围和成绩解释见 [评测题目清单](evals-test-inventory.md)。题目 JSON 在 [tasks](../evals/tasks/)；固定来源、原始与导入后 SHA-256 在 [manifest.json](../evals/benchmarks/manifest.json)。
 
 ## 选题与版本
 
@@ -51,13 +51,13 @@
 
 ```bash
 ./scripts/evals/run.sh --build --local \
-  --suite terminal_bench --suite humaneval_plus --suite mbpp_plus \
+  --suite regress \
   --trials 1 --max-concurrency 1 --timeout 900
 ```
 
 第一次构建后可省略 --build。--suite 覆盖本次选择，不改之前保存的初始化记录。--local 不创建 LangSmith Client，不加载 evals/.env，不注册/读取/上传 Dataset；不等于阻止后端自身 tracing。报告含逐题回答、分数、耗时和产物位置，注意本地数据权限。
 
-需要 LangSmith Experiment 时，先运行 setup.sh 选择并确认注册三个 suite，然后移除 --local；不应误把 --no-upload 当成本地模式。默认不启用 LLM 评委，客观测试已足够判断这些题。
+需要 LangSmith Experiment 时，先运行 setup.sh 选择并确认注册 regress suite，然后移除 --local；不应误把 --no-upload 当成本地模式。默认不启用 LLM 评委，客观测试已足够判断这些题。
 
 ## 本次接入验证
 

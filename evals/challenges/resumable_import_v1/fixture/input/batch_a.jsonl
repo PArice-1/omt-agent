@@ -1,0 +1,5 @@
+{"event_id":"e1","user_id":1,"revision":1,"name":" Alice ","email":"A@EXAMPLE.COM"}
+not-json
+{"event_id":"e2","user_id":1,"revision":2,"name":"Alice New","email":"new@example.com"}
+{"event_id":"e1","user_id":1,"revision":1,"name":"Alice","email":"a@example.com"}
+{"event_id":"bad","user_id":true,"revision":0,"name":"Bad","email":"b@example.com"}

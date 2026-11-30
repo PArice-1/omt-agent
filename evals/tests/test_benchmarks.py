@@ -27,7 +27,7 @@ import main as cli
 from tasks import SuiteConfig, Task, load_tasks, register_dataset
 from trial import run_trial, trial_root
 
-SUITES = ("terminal_bench", "humaneval_plus", "mbpp_plus")
+SUITES = ("regress",)
 TASKS = [task for suite in SUITES for task in load_tasks(suite=suite)[suite]]
 
 
@@ -188,7 +188,7 @@ def test_process_timeout_does_not_reuse_previous_success(tmp_path: Path, monkeyp
 def test_local_cli_never_loads_credentials_or_creates_cloud_client(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """公开 CLI 执行五题并保存逐题反馈；不创建 Dataset/Experiment，也不读取 evals/.env。"""
+    """公开 CLI 执行完整回归集并保存逐题反馈；不创建云端客户端或读取凭据。"""
     monkeypatch.chdir(tmp_path)
 
     def forbidden(**_kwargs: object) -> Client:
@@ -206,12 +206,12 @@ def test_local_cli_never_loads_credentials_or_creates_cloud_client(
     monkeypatch.setattr(cli, "load_eval_env", forbidden)
     monkeypatch.setattr(cli, "run_omt", agent)
     report = tmp_path / "result.json"
-    assert cli.main(["--live", "--local", "--suite", "mbpp_plus", "--report", str(report)]) == 0
-    content = cast(dict[str, dict[str, object]], json.loads(report.read_text()))["mbpp_plus"]
-    assert content["mean_scores"] == {"evalplus_tests": 1.0}
+    assert cli.main(["--live", "--local", "--suite", "regress", "--report", str(report)]) == 0
+    content = cast(dict[str, dict[str, object]], json.loads(report.read_text()))["regress"]
+    assert content["mean_scores"] == {"evalplus_tests": 1.0, "terminal_bench_tests": 1.0}
     assert content["experiment_url"] is None
     rows = cast(list[dict[str, object]], content["trials"])
-    assert len(rows) == 5
+    assert len(rows) == 14
     assert all(row["outputs"] and row["feedback"] for row in rows)
 
 
@@ -284,5 +284,8 @@ def test_cancel_waits_for_started_tasks_even_when_interpreter_startup_is_slow(st
 def test_selection_is_exactly_four_plus_five_plus_five() -> None:
     """固定选题清单，不随执行结果、上游 main 或目录扫描动态增减。"""
     assert len(TASKS) == len(all_cases()) == 14
-    assert [len(load_tasks(suite=name)[name]) for name in SUITES] == [4, 5, 5]
+    assert [len(load_tasks(suite=name)[name]) for name in SUITES] == [14]
+    assert sorted(get_case(task.benchmark or "").family for task in TASKS) == (["humaneval"] * 5
+                                                                                      + ["mbpp"] * 5
+                                                                                      + ["terminal_bench"] * 4)
     assert all(task.fresh_workspace and "llm_correctness" not in task.evaluators for task in TASKS)

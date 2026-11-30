@@ -127,20 +127,26 @@ docker compose down          # 保留配置、历史、任务产物和报告
 
 一个 suite 对应一个 `omt-<suite>` Dataset。注册用 `metadata.task_id` 去重，并把评分器名单写到 `metadata.evaluators`。新 ID 追加，完全一致就跳过；同 ID 的指令或参考答案不同，或云端 ID 重复或缺失时停止该 suite 的写入。只有传入 `--update-evaluators` 才会更新已有样例的评分名单，不修改指令、参考答案或其他元数据。不自动删除旧样例，评测以远端样例为准。注册单独顺序执行，不支持并发同步。
 
-## 14 题公开 Benchmark 子集
+## 14 题公开 Benchmark 基础回归集
+
+原 `humaneval_plus`、`mbpp_plus` 和 `terminal_bench` 三个 suite 已合并为 `regress`，原题意、ID、评分器及来源版本不变。旧初始化选择需通过本次 `--suite regress` 覆盖，云端模式需注册新的 `omt-regress`；不自动删除或迁移旧 Dataset 和报告。
 
 已接入 Terminal-Bench 4 题、HumanEval+ 5 题和 MBPP+ 5 题，固定来源、许可、版本和全部测试输入，见 [Benchmark 接入说明](evals-benchmark-integration.md)。不需要逐题手写 grader，统一通过 `terminal_bench_tests` / `evalplus_tests` 检查实际文件。题目额外设置 `benchmark` 键及 `fresh_workspace: true`，注册时把键保留到 Dataset inputs；执行前检查题意和资源哈希，做题前准备官方输入，评分在副本运行并保存原产物快照。
 
 ```bash
 # 复用现有模型；不注册、不读写 LangSmith Dataset，不启用 LLM 评委。
 ./scripts/evals/run.sh --build --local \
-  --suite terminal_bench --suite humaneval_plus --suite mbpp_plus \
+  --suite regress \
   --trials 1 --max-concurrency 1 --timeout 900
 ```
 
 首次本地评测无需初始化成功记录，但必须显式指定 `--suite`；可以先通过 `web.sh` 和 Web 配置模型，无需为了本地测试先上传 Dataset。首次新增 Python/依赖需构建，之后可省略 `--build`。`--local` 不加载 evals/.env、不创建 LangSmith Client，但仍会调用真实 OMT、可能计费，后端自身 tracing 不受它控制。本地报告包含逐题回答、评分、耗时、目录和证据，不只是汇总索引。正常云端模式仍读取注册后的 Dataset，并保持原报告格式。
 
 当前是路径/环境适配的子集，不是官方全量成绩。候选执行超时与 HTTP 超时不同：Terminal-Bench grader 上限 90 秒，EvalPlus 为 150 秒；做题较慢时应在运行前选择合适的 `--timeout`，不自动重试。HTTP 超时不保证后台取消；本地失败报告保留目录、会话 ID 和安全错误信息，应先检查原会话，不能直接重跑。
+
+## 三道 Agent 进阶题
+
+`repo_repair`、`resumable_import`、`async_lifecycle` 分别测试陌生工程修复、可恢复导入、并发取消及清理。每个 suite 一题，通过 `challenge` 键绑定初始材料和版本化客观验收；不使用 LLM 评委或最终回答代替产物评分。首次需重建镜像，新题不会在旧 Python 代码上自动生效。题意、验收边界、首轮运行和旧配置迁移见 [Agent 进阶题集](evals-agent-boundary.md)。
 
 ## 斐波那契文件任务
 

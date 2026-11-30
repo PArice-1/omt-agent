@@ -41,7 +41,8 @@ async def run_local_suites(
     if not groups or any(not tasks for tasks in groups.values()):
         raise ValueError("至少需要一个非空 suite")
     registry = get_evaluators(judge=judge)
-    plans = {suite: [(task, Example(id=uuid4(), inputs={"instruction": task.instruction, "benchmark": task.benchmark},
+    plans = {suite: [(task, Example(id=uuid4(), inputs={"instruction": task.instruction, "benchmark": task.benchmark,
+                                                                    "challenge": task.challenge},
                                    outputs={"answer": task.expected_output},
                                    metadata={"task_id": task.id, "evaluators": task.evaluators})) for task in tasks]
              for suite, tasks in groups.items()}
@@ -62,7 +63,8 @@ async def run_local_suites(
             record: dict[str, object] = {"task_id": task.id, "benchmark": task.benchmark, "repetition": repetition,
                                          "started_at": started.isoformat()}
             try:
-                outputs = await run_trial(task.instruction, agent, fresh_workspace=task.fresh_workspace, benchmark=task.benchmark)
+                outputs = await run_trial(task.instruction, agent, fresh_workspace=task.fresh_workspace,
+                                          benchmark=task.benchmark, challenge=task.challenge)
             except Exception as exc:
                 stopped.set()
                 error = exc.error_type if isinstance(exc, TrialExecutionError) else type(exc).__name__

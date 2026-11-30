@@ -15,6 +15,7 @@ from graders.llm_evaluators import LLMJudge
 from tasks import SuiteConfig, dataset_name
 from trial import run_trial
 from benchmarks.catalog import get_case
+from challenges import get_challenge
 
 
 @dataclass(frozen=True)
@@ -101,6 +102,13 @@ async def run_suites(
                 if not isinstance(instruction, str):
                     raise ValueError("benchmark 缺少 instruction")
                 _ = get_case(key, instruction=instruction)
+            challenge = inputs.get("challenge")
+            if challenge is not None:
+                instruction = inputs.get("instruction")
+                if (not isinstance(challenge, str) or not isinstance(instruction, str)
+                        or inputs.get("fresh_workspace") is not True or key is not None):
+                    raise ValueError("challenge 要求字符串键和指令、新目录，且不能与 benchmark 共存")
+                _ = get_challenge(challenge, instruction=instruction)
         datasets[suite] = dataset, examples
 
     async def target(inputs: Mapping[str, object]) -> dict[str, str]:
@@ -114,7 +122,10 @@ async def run_suites(
         key = inputs.get("benchmark")
         if key is not None and not isinstance(key, str):
             raise ValueError("benchmark 必须是字符串")
-        return await run_trial(instruction, agent, fresh_workspace=fresh_workspace, benchmark=key)
+        challenge = inputs.get("challenge")
+        if challenge is not None and not isinstance(challenge, str):
+            raise ValueError("challenge 必须是字符串")
+        return await run_trial(instruction, agent, fresh_workspace=fresh_workspace, benchmark=key, challenge=challenge)
 
     dispatcher = partial(grade_trial, registry=registry)
     reports: dict[str, SuiteResult] = {}
