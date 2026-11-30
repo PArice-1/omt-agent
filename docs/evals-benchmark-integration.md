@@ -1,6 +1,6 @@
 # 固定 Benchmark 资源与执行
 
-本文说明从公开 benchmark 导入的 **14 题改编子集**，不是自造题，也不是官方全量榜单。模型/工具调用仍由 OMT 执行。题目 JSON 在 [tasks](../evals/tasks/)；固定来源、原始与导入后 SHA-256 在 [manifest.json](../evals/benchmarks/manifest.json)。
+本文说明从公开 benchmark 导入的 **14 题改编子集**，不是自造题，也不是官方全量榜单。模型/工具调用仍由 OMT 执行。各题的自然语言要求、实际验收范围和成绩解释见 [评测题目清单](evals-test-inventory.md)。题目 JSON 在 [tasks](../evals/tasks/)；固定来源、原始与导入后 SHA-256 在 [manifest.json](../evals/benchmarks/manifest.json)。
 
 ## 选题与版本
 
