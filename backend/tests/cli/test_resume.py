@@ -276,10 +276,11 @@ def test_resume_revalidates_selected_record_before_switching(
     assert asyncio.run(SessionStore(resume_db).list_sessions(tmp_path)) == []
 
 
-def test_resume_failed_switch_keeps_current_id_and_registration_state(
+def test_resume_pending_history_continues_same_session_without_registration(
     resume_db: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    """恢复未完成检查点后使用原 ID 继续，不能隐式另建会话或丢掉旧输入。"""
     async def incomplete() -> None:
         await _seed_session(resume_db, tmp_path, "missing-state", "未完成历史", with_checkpoint=False)
         async with AsyncSqliteSaver.from_conn_string(str(resume_db)) as saver:
@@ -294,15 +295,12 @@ def test_resume_failed_switch_keeps_current_id_and_registration_state(
     session()
 
     output = capsys.readouterr().out
-    assert "[会话恢复失败]" in output
-    assert "[对话历史]" not in output
+    assert "[会话恢复失败]" not in output
+    assert "[对话历史]" in output and "尚未完成" in output
     records = asyncio.run(SessionStore(resume_db).list_sessions(tmp_path))
-    assert len(records) == 2
-    failed_target = next(record for record in records if record.thread_id == "missing-state")
-    assert failed_target.updated_at == "2025-01-01 00:00:00"
-    current = next(record for record in records if record.thread_id != "missing-state")
-    assert current.title == "新问题"
-    assert asyncio.run(_message_texts(resume_db, current.thread_id))[-2:] == ["新问题", "新回答"]
+    assert len(records) == 1 and records[0].thread_id == "missing-state"
+    assert records[0].updated_at != "2025-01-01 00:00:00"
+    assert asyncio.run(_message_texts(resume_db, "missing-state")) == ["尚未完成", "新问题", "新回答"]
 
 
 @pytest.mark.parametrize("method", ["list_sessions", "get_session"])

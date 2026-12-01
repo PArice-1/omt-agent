@@ -94,15 +94,16 @@ describe("workspace controller", () => {
     await controller.refreshSessions();
     expect(controller.getSnapshot().backendStatus).toBe("available");
   });
-  it("does not unlock an uncertain execution when closing a notification", async () => {
+  it("does not automatically rerun an uncertain execution when closing a notification", async () => {
     const { api, controller } = await connected();
     api.streamRun.mockRejectedValue(new TypeError("network"));
     await controller.send("session-a", "分析项目");
     controller.dismissNotice();
     expect(controller.getSnapshot().runs["session-a"].phase).toBe("unknown");
-    expect(controller.getSnapshot().backendStatus).toBe("unavailable");
-    expect(await controller.send("session-a", "重复")).toBe(false);
+    expect(controller.getSnapshot().backendStatus).toBe("available");
     expect(api.streamRun).toHaveBeenCalledTimes(1);
+    api.streamRun.mockResolvedValue(terminal);
+    expect(await controller.send("session-a", "继续")).toBe(true);
   });
   it("does not call a busy business response a lost connection", async () => {
     const { api, controller } = await connected();
@@ -231,7 +232,7 @@ describe("workspace controller", () => {
   });
   it("does not downgrade completed execution when history reports incomplete", async () => {
     const { api, controller } = await connected();
-    api.getMessages.mockRejectedValue(new ApiError(409, "session_incomplete", "历史不可读"));
+    api.getMessages.mockRejectedValue(new ApiError(503, "storage_unavailable", "历史不可读"));
     expect(await controller.send("session-a", "分析项目")).toBe(true);
     expect(controller.getSnapshot().runs["session-a"]).toMatchObject({ phase: "completed", answer: "分析完成" });
     expect(controller.getSnapshot().histories["session-a"].status).toBe("error");
@@ -270,19 +271,16 @@ describe("workspace controller", () => {
     expect(controller.getSnapshot().notice).toContain("列表刷新失败");
     expect(api.streamRun).toHaveBeenCalledTimes(1);
   });
-  it("blocks uncertain runs until an explicit successful inspection and acknowledgement", async () => {
+  it("allows a new explicit message after an uncertain run without an acknowledgement gate", async () => {
     const { api, controller } = await connected();
-    api.streamRun.mockRejectedValue(new TypeError("network"));
+    api.streamRun.mockRejectedValueOnce(new TypeError("network")).mockResolvedValue(terminal);
     expect(await controller.send("session-a", "分析项目")).toBe(false);
     expect(controller.getSnapshot().runs["session-a"].phase).toBe("unknown");
-    controller.acknowledgeUnknown("session-a");
-    expect(controller.getSnapshot().runs["session-a"].phase).toBe("unknown");
-    expect(await controller.send("session-a", "重复")).toBe(false);
-    await controller.loadHistory("session-a");
-    expect(controller.getSnapshot().runs["session-a"].phase).toBe("unknown");
-    controller.acknowledgeUnknown("session-a");
-    expect(controller.getSnapshot().runs["session-a"].phase).toBe("idle");
     expect(api.streamRun).toHaveBeenCalledTimes(1);
+    expect(controller.getSnapshot().histories["session-a"].status).toBe("ready");
+    expect(await controller.send("session-a", "继续")).toBe(true);
+    expect(api.streamRun).toHaveBeenLastCalledWith("session-a", "继续", expect.any(Function), expect.any(AbortSignal));
+    expect(api.streamRun).toHaveBeenCalledTimes(2);
   });
   it("allows an explicit disconnect of uncertain state without retrying or claiming cancellation", async () => {
     const { api, controller } = await connected();
@@ -292,12 +290,13 @@ describe("workspace controller", () => {
     expect(controller.getSnapshot().runs).toEqual({});
     expect(api.streamRun).toHaveBeenCalledTimes(1);
   });
-  it("blocks failed sessions but permits starting another session", async () => {
+  it("keeps a failed session readable and accepts an explicit continuation", async () => {
     const { api, controller } = await connected();
-    api.streamRun.mockRejectedValue(new ApiError(502, "run_failed", "失败，有副作用", "r1"));
+    api.streamRun.mockRejectedValueOnce(new ApiError(502, "run_failed", "失败，有副作用", "r1")).mockResolvedValue(terminal);
     await controller.send("session-a", "分析项目");
-    expect(controller.getSnapshot().runs["session-a"]).toMatchObject({ phase: "needs_attention", runId: "r1" });
-    expect(await controller.send("session-a", "重复")).toBe(false);
+    expect(controller.getSnapshot().runs["session-a"]).toMatchObject({ phase: "failed", runId: "r1" });
+    expect(api.streamRun).toHaveBeenCalledTimes(1);
+    expect(await controller.send("session-a", "继续")).toBe(true);
     expect(await controller.createSession("另建")).toBe(true);
   });
   it.each(["session_busy", "capacity_exceeded", "invalid_request"])("keeps %s rejected without retries", async (code) => {
@@ -333,7 +332,7 @@ describe("workspace controller", () => {
     expect(controller.getSnapshot().runs["session-a"].thinking).toEqual(runtime.thinking);
     expect(api.run).not.toHaveBeenCalled();
   });
-  it.each(["run.failed", "run.cancelled"] as const)("preserves partial output on %s and blocks reexecution", async (type) => {
+  it.each(["run.failed", "run.cancelled"] as const)("refreshes saved context on %s and allows continuation", async (type) => {
     const { api, controller } = await connected();
     api.streamRun.mockImplementation(async (_id, _message, onEvent) => {
       runEvents().slice(0, 3).forEach(onEvent);
@@ -341,10 +340,13 @@ describe("workspace controller", () => {
       onEvent(result); return result;
     });
     await controller.send("session-a", "问题");
-    expect(controller.getSnapshot().runs["session-a"]).toMatchObject({ phase: type === "run.failed" ? "failed" : "cancelled", receiving: false, items: [{ kind: "assistant", text: "分析完成" }] });
-    expect(await controller.send("session-a", "重发")).toBe(false);
+    expect(controller.getSnapshot().runs["session-a"]).toMatchObject({ phase: type === "run.failed" ? "failed" : "cancelled", receiving: false });
+    expect(controller.getSnapshot().histories["session-a"].messages).toEqual(history);
+    expect(controller.getSnapshot().runs["session-a"].items).toBeUndefined();
     expect(api.streamRun).toHaveBeenCalledTimes(1);
-    expect(api.getMessages).toHaveBeenCalledTimes(1);
+    expect(api.getMessages).toHaveBeenCalledTimes(2);
+    api.streamRun.mockResolvedValue(terminal);
+    expect(await controller.send("session-a", "继续")).toBe(true);
   });
   it("stops only the original request and does not claim a confirmed cancellation", async () => {
     const { api, controller } = await connected();
@@ -361,9 +363,10 @@ describe("workspace controller", () => {
     const run = controller.getSnapshot().runs["session-a"];
     expect(run).toMatchObject({ phase: "unknown", receiving: false, stopping: true });
     expect(run.error).toContain("已停止接收");
-    expect(run.items).toHaveLength(1);
-    expect(await controller.send("session-b", "再次运行")).toBe(false);
+    expect(run.items).toBeUndefined();
     expect(api.streamRun).toHaveBeenCalledTimes(1);
+    api.streamRun.mockResolvedValue(terminal);
+    expect(await controller.send("session-a", "继续")).toBe(true);
   });
   it("does not turn admission into success when the stream disconnects", async () => {
     const { api, controller } = await connected();
@@ -372,8 +375,9 @@ describe("workspace controller", () => {
       throw new ApiError(200, "invalid_response", "没有终态");
     });
     await controller.send("session-a", "问题");
-    expect(controller.getSnapshot().runs["session-a"]).toMatchObject({ phase: "unknown", runId: "run-1", items: [{ text: "分析完成" }] });
-    expect(api.getMessages).toHaveBeenCalledTimes(1);
+    expect(controller.getSnapshot().runs["session-a"]).toMatchObject({ phase: "unknown", runId: "run-1" });
+    expect(api.getMessages).toHaveBeenCalledTimes(2);
+    expect(api.streamRun).toHaveBeenCalledTimes(1);
   });
   it("connects to an unconfigured backend without attempting session APIs", async () => {
     const { api, controller } = setup();

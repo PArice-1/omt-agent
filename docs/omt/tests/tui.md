@@ -6,7 +6,7 @@
 
 - 源码：[tui.py](../../../backend/src/omt/cli/terminal/tui.py)、[screens.py](../../../backend/src/omt/cli/terminal/screens.py)、[widgets.py](../../../backend/src/omt/cli/terminal/widgets.py)、[completion.py](../../../backend/src/omt/cli/terminal/completion.py)、[tui.tcss](../../../backend/src/omt/cli/terminal/tui.tcss)、[app.py](../../../backend/src/omt/cli/app.py)。
 - 测试：[test_tui.py](../../../backend/tests/cli/test_tui.py)、[test_tui_input.py](../../../backend/tests/cli/test_tui_input.py)。
-- 目标：默认入口升级后，真实界面仍保持延迟会话创建、core 配置分层、凭据隐藏、历史兼容和失败保护；防止只验证控件被调用，却没有验证用户能发送、选择、取消或退出。
+- 目标：默认入口升级后，真实界面仍保持延迟会话创建、core 配置分层、凭据隐藏、历史兼容和中断后继续；防止只验证控件被调用，却没有验证用户能发送、选择、取消或退出。
 
 逐行模式的原有生命周期/编号回归继续独立保留，见 [CLI 测试](cli.md)、[/resume 测试](resume.md)和[模型登录测试](model-login.md)。
 
@@ -25,7 +25,7 @@
 | 真实发送、流和恢复，防止 Enter 被编辑器截获或重复回答 | 真实 Manager/Agent/Saver；FakeMessagesListChatModel 调用本地异步工具后回答；Ctrl-J 多行、Enter 发送；新对话再 F3 恢复 | 用户换行原文保留；Markdown 回答仅一次、工具默认折叠；SystemMessage 不显示；一条真实索引，恢复原 ID、历史及工具参数/结果，不重放工具；退出关闭工厂 | test_stream_tool_markdown_multiline_and_history_restore |
 | 工具屏幕缓冲边界，避免大参数绕过上限 | 向真实界面依次投递超过 20000 字符的工具参数、流增量和完成事件 | 参数和输出都仅保留末尾，缓冲不超过 16000 字符；完成状态正确，默认折叠，不创建配置 | test_tool_screen_buffer_limits_parameters_and_stream_output |
 | 历史工具参数/结果配对，避免同名并发顺序混淆 | 一条 AI 消息包含两个同名调用、不同参数，ToolMessage 逆序返回且无 name | 恢复两个折叠项，工具名取自调用，按保存的 call ID 各自关联参数和正确结果，不写配置 | test_history_pairs_parallel_tool_results_by_saved_call_id |
-| 执行取消/退出，避免只关画面而泄漏任务 | 本地等待工具，运行中输入 `/ne` 并尝试执行，分别 Esc 和 Ctrl-Q | 活动指示可见；忙时指令保留草稿且不打断工具；首个 Esc 只收起提示，再次 Esc 停止；工具 finally 及工厂关闭，同会话不能重跑，失败保护仍在 | test_cancel_or_quit_running_tool_waits_for_cleanup_and_keeps_failure_guard |
+| 执行取消/退出，避免只关画面而泄漏任务 | 本地等待工具，运行中输入 `/ne` 并尝试执行，分别 Esc 和 Ctrl-Q | 活动指示可见；忙时指令保留草稿且不打断工具；首个 Esc 只收起提示，再次 Esc 停止；工具 finally 执行；Esc 后原会话输入“继续”能完成且不重复旧工具，Ctrl-Q 关闭工厂 | test_cancel_or_quit_running_tool_cleans_up_and_allows_continuation |
 | 登录失败的安全提示，防止异常原文泄漏凭据 | 目录替身抛出含假 Key 的异常 | 显示安全失败/未保存提示；密码缓冲清空，模型选择禁用，截图不含 Key，无配置落盘 | test_login_failure_keeps_key_hidden_and_does_not_save |
 | 小尺寸可返回，避免控件被裁掉无法操作 | Pilot 从 90×32 缩到 52×20，打开登录并聚焦取消按钮 | 取消按钮在可见范围，Enter 可取消，无配置落盘；不再要求简化后的表单必然发生滚动 | test_small_terminal_login_is_scrollable_and_cancellable |
 | 弹窗中全局退出，避免只能先取消才能离开 | 登录弹窗打开，分别 Ctrl-Q / Ctrl-C | App 停止，没有配置文件；不会当作聊天输入 | test_close_from_login_dialog_leaves_no_files |
@@ -71,6 +71,6 @@ basedpyright --pythonpath .venv/bin/python src/omt/cli/app.py src/omt/cli/termin
 - 文档中的界面图是脱敏的离线演示，来自实际 Textual 渲染，但不作为固定像素快照断言，也不代表模型实际完成了示例任务。
 - Pilot 验证组件交互与布局约束，不代替全部真实终端、中文字体、剪贴板、屏幕阅读器与跨平台验证；没有固定像素快照断言。
 - 不连接真实厂商、不证明远程 Key 有效或目录模型支持全部工具/推理协议，不验证实际计费请求。
-- 取消测试使用可协作的异步工具，不证明任意同步线程/外部进程立即终止或副作用回滚；不改变 Manager 已有失败保护契约。
+- 取消测试使用可协作的异步工具，不证明任意同步线程/外部进程立即终止或副作用回滚；验证取消后原会话仍能继续，不承诺副作用回滚。
 - 实时 RunEvent 尚无工具调用 ID，实时同名并发工具按名称/开始顺序归组，不能作为严格的逐调用审计；持久化历史的参数/结果有 ID，恢复时精确配对。本次不扩大 core 事件接口。
 - 屏幕工具输出最多保留末尾 16000 字符，不等于裁剪 SQLite；本文未做超大历史或持续高频流的性能压测。

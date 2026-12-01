@@ -151,10 +151,10 @@ describe("local allowlisted proxy", () => {
     expect(cancelled).toHaveBeenCalledTimes(1);
   });
   it("leaves pre-admission streaming errors as HTTP JSON", async () => {
-    const upstream = forward(409, '{"error":{"code":"session_incomplete","message":"需检查"}}');
+    const upstream = forward(409, '{"error":{"code":"session_busy","message":"需检查"}}');
     const response = await proxyRequest(request("sessions/s/runs/stream", "POST"), ["sessions", "s", "runs", "stream"], upstream);
     expect(response.status).toBe(409);
-    expect(await response.json()).toMatchObject({ error: { code: "session_incomplete" } });
+    expect(await response.json()).toMatchObject({ error: { code: "session_busy" } });
     expect(upstream).toHaveBeenCalledTimes(1);
   });
   it("preserves business error status and body", async () => {

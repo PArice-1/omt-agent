@@ -5,7 +5,9 @@
 ## 对象与目的
 
 - 源码：[conversation.py](../../../backend/src/omt/core/conversation.py)
-- 测试：[test_conversation.py](../../../backend/tests/core/test_conversation.py)、[test_conversation_history.py](../../../backend/tests/core/test_conversation_history.py)
+- 测试：[test_conversation.py](../../../backend/tests/core/test_conversation.py)、[test_conversation_history.py](../../../backend/tests/core/test_conversation_history.py)、[test_interrupted_conversation.py](../../../backend/tests/core/test_interrupted_conversation.py)
+
+应用配置 Checkpointer 后的失败、取消、部分输出及下一轮继续，详见[中断会话继续测试](session-continuation.md)。下表中“失败保留旧内存历史”的旧低层用例未配置 Checkpointer，不代表 CLI/API 丢弃已接纳的失败输入。
 
 核心契约是：`run()` / `await arun()` 返回本轮最后回答的字符串；完整消息链留在会话的 `messages`。展示过程、保存历史、返回值三者不能相互替代。
 
@@ -68,7 +70,7 @@ Conversation 接收现成 Agent、可选 config、基础提示词、Skills 搜�
 
 公开方法 await conversation.load_history(thread_id) 只查询并校验根图最新检查点，成功才替换 messages/config；不执行模型或工具、不更新索引、不展示。复制运行选项并移除具体 checkpoint_id、checkpoint_ns、checkpoint_map，避免从旧快照分支。失败/取消保持原对象；与 run/arun 须顺序调用。
 
-仅接受非空 ID、无待执行节点且以无工具请求的 AIMessage 结束的历史；原消息、artifact 和元数据保留，恢复时不重扫 Skills 或重复插入系统提示词。Manager 对完全无检查点的索引另行支持空会话。
+接受非空 ID 对应的最新检查点，包括存在待执行节点、以用户/工具消息或工具请求结束的上下文；原消息、artifact 和元数据保留，恢复时不重扫 Skills 或重复插入系统提示词。Manager 对完全无检查点的索引另行支持空会话。
 
 历史渲染显式调用 cli.terminal.display_history(messages)：只展示用户、助手和工具相关内容，过滤系统消息及元数据，工具名称缺失回退到调用 ID；不修改消息或检查点。测试先确认 load_history 默认没有输出，再调用渲染器验证顺序和过滤，代替旧加载后自动打印契约。
 
@@ -78,15 +80,15 @@ Conversation 接收现成 Agent、可选 config、基础提示词、Skills 搜�
 | 原始消息和往返切换 | 内存检查点保存两个会话，目标包含工具请求、artifact、模型用量和 metadata；模型调用替身禁止执行 | 完整字段保留，消息列表是独立副本，ID 原样保存；可切回另一会话而不是追加两份历史，不执行模型 | test_load_history_preserves_tool_metadata_and_can_switch_back |
 | 空白 ID | 空串或全空白 | ValueError，当前 config 和 messages 对象均保持不变 | test_load_history_rejects_blank_id_without_changing_current_session |
 | 缺少状态或 Checkpointer | 没配置 Checkpointer，或目标 ID 没有检查点 | ValueError，不更换当前会话，也不创建目标检查点或打印历史 | test_load_history_missing_state_or_checkpointer_keeps_current_session |
-| 待执行节点 | 真实图在 model 之前中断 | ConversationError 提示未完成，保留当前会话，不自动恢复工具或模型执行 | test_load_history_rejects_pending_execution_without_changing_current_session |
-| 不完整消息链 | 检查点最后为 HumanMessage、ToolMessage 或带待执行工具的 AIMessage | ConversationError，不用中间状态覆盖当前会话 | test_load_history_rejects_incomplete_history |
+| 待执行节点 | 真实图在 model 之前中断 | 加载原输入和新配置，不自动执行工具或模型，不改写检查点 | test_load_history_accepts_pending_execution_without_running_it |
+| 不完整消息链 | 检查点最后为 HumanMessage、ToolMessage 或带待执行工具的 AIMessage | 原始消息可读取，不要求最终 AIMessage；发新消息时才补齐缺失工具结果 | test_load_history_accepts_incomplete_history |
 | 查询失败或取消 | 状态查询抛 OSError 或 CancelledError | 原异常原样传播，当前 config 和 messages 对象均不变，不打印历史 | test_load_history_query_error_or_cancellation_keeps_current_session |
 | 加载后显式展示 | 真实检查点包含多行用户输入、文本块、空文本工具请求、成功/失败工具结果及内部字段 | 显式调用 CLI 渲染器后按顺序各展示一次，工具名称缺失时回退到调用 ID；不混入旧实例消息或内部字段；不执行模型、不改写内存及检查点消息 | test_load_history_displays_updated_history_in_order_without_internal_metadata |
 | 单独展示空历史 | messages 为空或仅有 SystemMessage | 标题打印一次，提示暂无历史，不泄露系统提示词，不改变 messages | test_display_history_handles_empty_or_only_system_messages |
 
 ## 结构化事件与静默执行
 
-`usage.updated` 在每次模型完成后投影会话累计和最近请求占用，纯工具请求也统计；异常/取消保留已知累计下界。直接 Conversation 与 Manager 共用统计，Manager 在接纳前额外通知历史基线供 Adapter 对齐。统计不重建/替换消息，不改变失败保护；见[Token 用量专项](usage.md)。
+`usage.updated` 在每次模型完成后投影会话累计和最近请求占用，纯工具请求也统计；异常/取消保留已知累计下界。直接 Conversation 与 Manager 共用统计，Manager 在接纳前额外通知历史基线供 Adapter 对齐。统计不用于决定会话能否继续；见[Token 用量专项](usage.md)。
 
 events.py 仅定义 RunEvent 和 EventHandler；Conversation 的 event_handler 默认 None，诊断也通过 skills.diagnostic 发送。显式传收集器可观察事件，显式安装 CLI 渲染器才输出。load_history 不再有 display 参数，也不自动打印；这是移除旧模块后的 Python 接口调整，不提供旧包装层。
 
@@ -116,7 +118,7 @@ uv run pytest -q tests/core/test_conversation.py tests/core/test_conversation_hi
 
 ## 覆盖限制
 
-- SQLite 切换测试验证关闭并重新打开连接后可加载完整历史并继续执行；CLI /resume 选择另见 [恢复交互测试](resume.md)。这些测试不证明启动自动恢复或真正的跨进程重启链路，图中断恢复仍不属于 load_history 功能。
+- SQLite 切换测试验证关闭并重新打开连接后可加载完整历史并继续执行；CLI /resume 选择另见 [恢复交互测试](resume.md)。这些测试不证明启动自动恢复或真正的跨进程重启链路，load_history 只加载中间上下文，用户新输入发起新一轮，不自动续跑旧节点。
 - Conversation 加载不验证工作目录访问权限、不修改 sessions 元数据或 CLI 局部选择；Manager 复查目录归属，CLI 成功后同步入口状态，避免重复登记旧会话。
 - 历史展示不是敏感信息过滤器：用户/助手文本、工具参数与可显示结果按原内容输出；不验证多媒体渲染或真实终端排版。终端写入错误不回滚已经完成的会话切换。
 - UUID 测试只验证格式、实例差异和复用，不构成持久化方案。

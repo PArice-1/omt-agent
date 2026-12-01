@@ -205,9 +205,10 @@ class ToolModel(FakeMessagesListChatModel):
 
 
 @pytest.mark.parametrize("cancel", [False, True])
-def test_cli_failure_blocks_reexecution_and_external_cancel_cleans_up(
+def test_cli_failure_allows_continuation_and_external_cancel_cleans_up(
     cli_db: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], cancel: bool,
 ) -> None:
+    """逐行入口允许失败后继续，外部取消仍向上传播并清理资源。"""
     async def execute() -> None:
         started, cleaned = asyncio.Event(), asyncio.Event()
         invocations: list[str] = []
@@ -226,7 +227,7 @@ def test_cli_failure_blocks_reexecution_and_external_cancel_cleans_up(
 
         model = ToolModel(responses=[AIMessage(content="", tool_calls=[{
             "name": "operation", "args": {}, "id": "operation-1",
-        }])])
+        }]), AIMessage(content="失败后继续完成")])
 
         @asynccontextmanager
         async def factory(options: CliSettings) -> AsyncGenerator[SessionManager]:
@@ -239,7 +240,7 @@ def test_cli_failure_blocks_reexecution_and_external_cancel_cleans_up(
                     yield manager
                 finally:
                     await manager.aclose()
-        reader = AsyncMock(side_effect=["执行", "不要重跑", "/exit"])
+        reader = AsyncMock(side_effect=["执行", "继续", "/exit"])
         monkeypatch.setattr("omt.cli.app.read_input", reader)
         before = asyncio.all_tasks()
         task = asyncio.create_task(run_cli(manager_factory=factory))
@@ -262,7 +263,7 @@ def test_cli_failure_blocks_reexecution_and_external_cancel_cleans_up(
     if cancel:
         assert "会话结束。" not in capsys.readouterr().out
     else:
-        assert "上次运行未完成" in capsys.readouterr().out
+        assert "失败后继续完成" in capsys.readouterr().out
 
 
 def test_cli_sigint_exits_and_closes_manager(cli_db: Path, tmp_path: Path) -> None:

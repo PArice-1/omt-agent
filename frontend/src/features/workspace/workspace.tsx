@@ -14,6 +14,7 @@ import { Messages } from "./components/messages";
 import { RunNotice } from "./components/run-notice";
 import { NewSessionDialog } from "./components/new-session-dialog";
 
+/** 组合会话视图与输入入口；仅运行中或历史未就绪时限制发送，不锁住中断会话。 */
 export function Workspace({ controller: provided }: { controller?: WorkspaceController }) {
   const [controller] = useState(() => provided ?? new WorkspaceController());
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
@@ -34,16 +35,14 @@ export function Workspace({ controller: provided }: { controller?: WorkspaceCont
   const baseUsage = run?.usage ?? usageFromHistory(history?.messages ?? []);
   const usage = withContextWindow(baseUsage, runtimeState.runtime?.usage?.context_window ?? null);
   const running = Object.values(state.runs).some((item) => item.phase === "sending" || item.receiving);
-  const unknown = Object.values(state.runs).some((item) => item.phase === "unknown");
-  const protectedRun = ["needs_attention", "failed", "cancelled"].includes(run?.phase ?? "");
-  const disabled = !connected || !id || running || unknown || state.creating || state.refreshing || history?.status !== "ready" || protectedRun || !runtimeState.runtime?.ready || Boolean(runtimeState.pending) || runtimeState.runtime.changing || runtimeState.runtime.busy;
-  const hint = !runtimeState.runtime?.ready ? "请先配置模型并确认运行实例就绪" : runtimeState.pending || runtimeState.runtime.changing ? "正在读取或切换全局运行设置" : runtimeState.runtime.busy ? "后端忙碌，可重新检查运行状态" : !connected ? "连接本机后端后即可开始" : running ? "正在增量接收本轮输出，不会自动重试" : unknown ? "请先检查结果不明的会话" : protectedRun ? "当前会话需要人工检查" : !id ? "先新建或选择一个会话" : history?.status === "error" ? "请先重新读取历史" : history?.status === "loading" ? "正在加载历史" : state.refreshing ? "正在刷新会话列表" : connectionIssue ? "最近请求异常，可在连接设置中检查" : "SSE 增量输出 · 成功后同步完整历史";
+  const disabled = !connected || !id || running || state.creating || state.refreshing || history?.status !== "ready" || !runtimeState.runtime?.ready || Boolean(runtimeState.pending) || runtimeState.runtime.changing || runtimeState.runtime.busy;
+  const hint = !runtimeState.runtime?.ready ? "请先配置模型并确认运行实例就绪" : runtimeState.pending || runtimeState.runtime.changing ? "正在读取或切换全局运行设置" : runtimeState.runtime.busy ? "后端忙碌，可重新检查运行状态" : !connected ? "连接本机后端后即可开始" : running ? "正在增量接收本轮输出，不会自动重试" : !id ? "先新建或选择一个会话" : history?.status === "error" ? "请先重新读取历史" : history?.status === "loading" ? "正在加载历史" : state.refreshing ? "正在刷新会话列表" : connectionIssue ? "最近请求异常，可在连接设置中检查" : "SSE 增量输出 · 中断后可在原会话继续";
   const hasMessages = Boolean(history?.messages.length || run?.message !== undefined || run?.items?.length);
   const setDraft = (text: string) => setDrafts((previous) => ({ ...previous, [draftKey]: text }));
   const openNew = () => {
     if (!runtimeState.runtime?.ready) setRuntimeOpen(true);
     else if (!connected) setConnectionOpen(true);
-    else if (!running && !unknown && !runtimeState.pending) setNewOpen(true);
+    else if (!running && !runtimeState.pending) setNewOpen(true);
   };
 
   return <div className="app-shell">
@@ -59,11 +58,11 @@ export function Workspace({ controller: provided }: { controller?: WorkspaceCont
       {(state.notice || !connected && state.connectionError && !connectionOpen) && <div className="global-notice" role="alert"><CircleAlert size={17} /><span>{state.notice || state.connectionError}</span>{!connected && <button className="text-button" onClick={() => setConnectionOpen(true)}>重新连接</button>}<button type="button" className="icon-button" aria-label="关闭提示" onClick={controller.dismissNotice}><X size={17} /></button></div>}
       <div className="conversation">
         {id && <div className="conversation-toolbar"><span><Sparkles size={14} />{sessionTitle(selected?.title)}</span><button className="text-button" disabled={run?.phase === "sending" || run?.receiving || history?.status === "loading"} onClick={() => { void controller.loadHistory(id); }}><RefreshCw size={13} className={history?.status === "loading" ? "spin" : ""} />{history?.status === "loading" ? "正在读取" : "刷新历史"}</button></div>}
-        <div className="notice-region"><RunNotice run={run} history={history} onInspect={() => { if (id) void controller.loadHistory(id); }} onAcknowledge={() => { if (id) controller.acknowledgeUnknown(id); }} />
+        <div className="notice-region"><RunNotice run={run} history={history} onInspect={() => { if (id) void controller.loadHistory(id); }} />
           {history?.status === "error" && <div className="history-error" role="alert"><CircleAlert size={17} /><span>{run?.phase === "completed" ? "历史刷新失败，执行已成功。" : "历史读取失败，不代表空会话。"} {history.error}</span><button className="text-button" onClick={() => { if (id) void controller.loadHistory(id); }}>重新读取历史</button></div>}
         </div>
         {hasMessages ? <Messages key={id} messages={history?.messages ?? []} run={run} /> : history?.status === "loading" ? <div className="loading-history" role="status"><RefreshCw size={22} className="spin" />正在读取会话历史…</div> :
-          history?.status === "error" || run?.phase === "needs_attention" ? <div className="empty-error"><CircleAlert size={34} /><h2>暂时无法展示这段历史</h2><p>请查看上方提示，检查后端或稍后手动重试。</p></div> :
+          history?.status === "error" ? <div className="empty-error"><CircleAlert size={34} /><h2>暂时无法展示这段历史</h2><p>请查看上方提示，检查后端或稍后手动重试。</p></div> :
             <Welcome connected={connected} hasSession={Boolean(id)} onConnect={() => setConnectionOpen(true)} onNew={openNew}
               onPrompt={(text) => { setDraft(text); if (!id) openNew(); }} />}
         <Composer usage={usage} controls={<RuntimeControls state={runtimeState} busy={running || state.creating} onModel={(provider, model) => { void controller.runtime.changeModel(provider, model); }} onThinking={(level) => { void controller.runtime.changeThinking(level); }} />}

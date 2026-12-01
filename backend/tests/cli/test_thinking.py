@@ -186,10 +186,11 @@ def test_switch_failure_keeps_old_manager_and_status(
     assert "旧模型回答" in output
 
 
-def test_runtime_rebuild_preserves_failed_session_guard_and_closes_managers(
+def test_runtime_rebuild_allows_failed_session_continuation_and_closes_managers(
     model_config: Path, models: tuple[RecordingModel, RecordingModel, Mock],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """失败后的原会话可在重建后继续，旧 Manager 仍按生命周期关闭。"""
     _, new, _ = models
 
     async def fail_before_execution(self: Conversation, message: str) -> str:
@@ -201,24 +202,23 @@ def test_runtime_rebuild_preserves_failed_session_guard_and_closes_managers(
             record = await previous.create_session("失败会话")
             _ = await previous.run(record.thread_id, "先完成一轮")
             assert (await previous.get_history(record.thread_id))[-1].text == "旧模型回答"
-            # 保留磁盘上的完整终态，让本例只靠内存失败标记阻止重跑。
+            # 仅模拟流创建失败，恢复实现后验证重建仍能继续同一个会话。
+            original_arun = Conversation.arun
             monkeypatch.setattr(Conversation, "arun", fail_before_execution)
             with pytest.raises(SessionError, match="本轮执行失败"):
                 _ = await previous.run(record.thread_id, "触发失败")
+            monkeypatch.setattr(Conversation, "arun", original_arun)
             await runtime.set_thinking_level("high")
             current = runtime.manager
             assert current is not previous
             with pytest.raises(SessionError) as closed:
                 _ = await previous.list_sessions()
             assert closed.value.code == "manager_closed"
-            for operation in (current.get_history, current.open_session):
-                with pytest.raises(SessionError) as incomplete:
-                    _ = await operation(record.thread_id)
-                assert incomplete.value.code == "session_incomplete"
-            with pytest.raises(SessionError) as retry:
-                _ = await current.run(record.thread_id, "不可重试")
-            assert retry.value.code == "session_incomplete"
-            assert not new.seen
+            assert (await current.get_history(record.thread_id))[-1].text == "旧模型回答"
+            assert (await current.open_session(record.thread_id)).record.thread_id == record.thread_id
+            result = await current.run(record.thread_id, "继续")
+            assert result.answer == "新模型回答"
+            assert new.seen[-1][-1].text == "继续"
         with pytest.raises(SessionError) as closed:
             _ = await current.list_sessions()
         assert closed.value.code == "manager_closed"

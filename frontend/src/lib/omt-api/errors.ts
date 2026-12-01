@@ -30,9 +30,10 @@ export function readErrorMessage(error: unknown): string {
   return errorMessage(error);
 }
 
-export function classifyRunError(error: unknown): "rejected" | "needs_attention" | "unknown" {
+/** 区分未接纳、本轮失败与结果未知；分类只用于展示，不封锁后续新输入。 */
+export function classifyRunError(error: unknown): "rejected" | "failed" | "unknown" {
   if (!(error instanceof ApiError)) return "unknown";
-  if (["run_failed", "session_incomplete"].includes(error.code)) return "needs_attention";
+  if (error.code === "run_failed") return "failed";
   if (error instanceof RunAdmissionError) return "rejected";
   if (["invalid_request", "session_not_found", "session_busy", "manager_busy", "capacity_exceeded", "runtime_not_ready", "manager_closed", "configuration_invalid"].includes(error.code))
     return "rejected";

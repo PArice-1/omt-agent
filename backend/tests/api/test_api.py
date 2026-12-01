@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 from langchain_core.callbacks import AsyncCallbackManagerForLLMRun
 from langchain_core.outputs import ChatResult
 from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
-from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.tools import BaseTool, tool
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from pydantic import Field, SecretStr, ValidationError
@@ -56,6 +56,27 @@ class LocalModel(FakeMessagesListChatModel):
         run_manager: AsyncCallbackManagerForLLMRun | None = None, **kwargs: Any,
     ) -> ChatResult:
         self.seen_messages.append(list(messages))
+        return await super()._agenerate(messages, stop, run_manager, **kwargs)
+
+
+class FlakyModel(LocalModel):
+    """在第 failure_call 次请求抛安全测试异常，其他请求仍走真实本地图。
+
+    failure_call 从 1 计数；只失败一次，用来验证显式继续时的完整上下文。
+    """
+
+    failure_call: int = 1
+    calls: int = 0
+
+    @override
+    async def _agenerate(
+        self, messages: list[BaseMessage], stop: list[str] | None = None,
+        run_manager: AsyncCallbackManagerForLLMRun | None = None, **kwargs: Any,
+    ) -> ChatResult:
+        self.calls += 1
+        if self.calls == self.failure_call:
+            self.seen_messages.append(list(messages))
+            raise RuntimeError("private-upstream-failure")
         return await super()._agenerate(messages, stop, run_manager, **kwargs)
 
 
@@ -102,7 +123,7 @@ def application(options: ApiSettings, model: LocalModel, tools: Sequence[BaseToo
             manager = SessionManager(
                 Agent(model, tools=tools, checkpointer=saver), SessionStore(config.db_path),
                 workspace_path=config.workspace_path, system_prompt="私有系统提示词",
-                skill_roots=[], max_concurrent_runs=config.max_concurrent_runs,
+                skill_roots=config.skill_roots or [], max_concurrent_runs=config.max_concurrent_runs,
             )
             selection = settings_module.load_settings()
             definition = settings_module.load_model_store()[selection.defaultProvider].models[0]
@@ -230,7 +251,8 @@ def test_http_multiturn_restart_empty_session_and_history_projection(
     assert "[助手]" not in capsys.readouterr().out
 
 
-def test_http_missing_foreign_and_incomplete_sessions(options: ApiSettings, tmp_path: Path) -> None:
+def test_http_missing_foreign_and_pending_sessions(options: ApiSettings, tmp_path: Path) -> None:
+    """目录隔离仍生效；只有用户输入的旧检查点可直接读取并继续。"""
     async def seed() -> None:
         store = SessionStore(options.db_path)
         await store.insert_session("foreign", tmp_path / "other")
@@ -251,18 +273,27 @@ def test_http_missing_foreign_and_incomplete_sessions(options: ApiSettings, tmp_
                 response = (client.get(url, headers=HEADERS) if suffix == "messages"
                             else client.post(url, json={"message": "hi"}, headers=HEADERS))
                 assert response.status_code == 404
-        response = client.post("/api/omt/sessions/pending/runs", json={"message": "hi"}, headers=HEADERS)
-        assert response.status_code == 409 and response.json()["error"]["code"] == "session_incomplete"
-    assert model.seen_messages == []
+        history = client.get("/api/omt/sessions/pending/messages")
+        assert history.status_code == 200 and history.json()[0]["text"] == "尚未完成"
+        response = client.post("/api/omt/sessions/pending/runs", json={"message": "继续"}, headers=HEADERS)
+        assert response.status_code == 200
+        assert [message.text for message in model.seen_messages[0]] == ["尚未完成", "继续"]
 
 
-def test_http_errors_are_sanitized_and_failed_run_is_not_retried(options: ApiSettings) -> None:
+def test_http_failed_run_keeps_context_and_accepts_explicit_continuation(options: ApiSettings) -> None:
+    """失败响应脱敏，但不封锁会话；继续时补缺失工具结果，不重放旧调用。"""
+    calls: list[str] = []
+
     @tool
     async def broken() -> str:
         """模拟带内部细节的工具失败。"""
+        calls.append("broken")
         raise RuntimeError("private-test-marker-do-not-expose")
 
-    model = LocalModel(responses=[AIMessage(content="", tool_calls=[{"name": "broken", "args": {}, "id": "broken-1"}])])
+    model = LocalModel(responses=[
+        AIMessage(content="", tool_calls=[{"name": "broken", "args": {}, "id": "broken-1"}]),
+        AIMessage(content="继续处理完成"),
+    ])
     with TestClient(application(options, model, [broken])) as client:
         session_id = new_session(client)
         url = f"/api/omt/sessions/{session_id}/runs"
@@ -271,8 +302,19 @@ def test_http_errors_are_sanitized_and_failed_run_is_not_retried(options: ApiSet
         assert response.json()["error"]["code"] == "run_failed"
         assert response.json()["error"]["run_id"]
         assert "private-test-marker" not in response.text
-        retry = client.post(url, json={"message": "再次执行"}, headers=HEADERS)
-        assert retry.status_code == 409
+        history = client.get(f"/api/omt/sessions/{session_id}/messages")
+        assert history.status_code == 200
+        assert history.json()[0]["text"] == "执行"
+        assert calls == ["broken"] and len(model.seen_messages) == 1
+        retry = client.post(url, json={"message": "继续"}, headers=HEADERS)
+        assert retry.status_code == 200 and retry.json()["answer"] == "继续处理完成"
+        assert calls == ["broken"]
+        continued = model.seen_messages[-1]
+        result = next(message for message in continued if isinstance(message, ToolMessage))
+        assert result.status == "error" and result.tool_call_id == "broken-1"
+        assert "中断" in result.text and "副作用" in result.text
+        assert "private-test-marker" not in result.text
+        assert continued[-1].text == "继续"
         with closing(sqlite3.connect(options.db_path)) as connection:
             _ = connection.execute("DROP TABLE sessions")
             connection.commit()
@@ -280,6 +322,77 @@ def test_http_errors_are_sanitized_and_failed_run_is_not_retried(options: ApiSet
         assert response.status_code == 503
         assert response.json()["error"]["code"] == "storage_unavailable"
         assert "sessions" not in response.json()["error"]["message"]
+
+
+@pytest.mark.parametrize("streaming", [False, True])
+@pytest.mark.parametrize("restart", [False, True])
+def test_failed_model_context_survives_and_continues(
+    options: ApiSettings, streaming: bool, restart: bool,
+) -> None:
+    """JSON/SSE 失败都保留原指令；同进程或重新打开 SQLite 后可显式继续。"""
+    model = FlakyModel(responses=[AIMessage(content="接着完成")])
+    with TestClient(application(options, model)) as client:
+        session_id = new_session(client)
+        suffix = "runs/stream" if streaming else "runs"
+        url = f"/api/omt/sessions/{session_id}/{suffix}"
+        failed = client.post(url, json={"message": "不要丢掉这条任务指令"})
+        if streaming:
+            events = [json.loads(line[6:]) for line in failed.text.splitlines() if line.startswith("data: ")]
+            assert events[-1]["type"] == "run.failed"
+        else:
+            assert failed.status_code == 502
+        assert "private-upstream-failure" not in failed.text
+        history = client.get(f"/api/omt/sessions/{session_id}/messages")
+        assert history.status_code == 200
+        assert [message["text"] for message in history.json()] == ["不要丢掉这条任务指令"]
+        assert model.calls == 1  # 读取上下文不会自动重试模型。
+        if not restart:
+            continued = client.post(url, json={"message": "继续"})
+            assert continued.status_code == 200
+            assert "接着完成" in continued.text
+            assert [message.text for message in model.seen_messages[-1]][-2:] == ["不要丢掉这条任务指令", "继续"]
+    if restart:
+        second = LocalModel(responses=[AIMessage(content="重启后继续完成")])
+        with TestClient(application(options, second)) as client:
+            result = client.post(f"/api/omt/sessions/{session_id}/runs", json={"message": "继续"})
+            assert result.status_code == 200 and result.json()["answer"] == "重启后继续完成"
+            assert [message.text for message in second.seen_messages[0]][-2:] == ["不要丢掉这条任务指令", "继续"]
+
+
+def test_completed_skill_tool_context_is_not_replayed_after_failure(options: ApiSettings) -> None:
+    """已读取的技能正文和工具结果跨失败保留，继续不重复执行已完成的工具。"""
+    calls: list[str] = []
+    skill_root = options.workspace_path / "skills"
+    skill_file = skill_root / "repair" / "SKILL.md"
+    skill_file.parent.mkdir(parents=True)
+    _ = skill_file.write_text("---\nname: repair\ndescription: 修复任务\n---\n技能步骤：先检查现有结果，再完成剩余任务。")
+    configured = options.model_copy(update={"skill_roots": [skill_root]})
+
+    @tool
+    def read_skill() -> str:
+        """模拟已激活技能的正文读取，只操作测试内存。"""
+        calls.append("read")
+        return skill_file.read_text()
+
+    model = FlakyModel(failure_call=2, responses=[
+        AIMessage(content="先读技能", tool_calls=[{"name": "read_skill", "args": {}, "id": "skill-1"}]),
+        AIMessage(content="使用已有技能上下文继续完成"),
+    ])
+    with TestClient(application(configured, model, [read_skill])) as client:
+        session_id = new_session(client)
+        url = f"/api/omt/sessions/{session_id}/runs"
+        assert client.post(url, json={"message": "按技能执行任务"}).status_code == 502
+        before = client.get(f"/api/omt/sessions/{session_id}/messages")
+        assert before.status_code == 200 and calls == ["read"]
+        assert sum(message["role"] == "tool" for message in before.json()) == 1
+        continued = client.post(url, json={"message": "继续"})
+        assert continued.status_code == 200 and calls == ["read"]
+        messages = model.seen_messages[-1]
+        results = [message for message in messages if isinstance(message, ToolMessage)]
+        assert len(results) == 1 and "技能步骤" in results[0].text
+        assert str(skill_file) in messages[0].text and "技能步骤" not in messages[0].text
+        assert results[0].status == "success" and messages[-1].text == "继续"
+        assert sum(isinstance(message, SystemMessage) for message in messages) == 1
 
 
 def test_timestamp_failure_returns_completed_with_warning(

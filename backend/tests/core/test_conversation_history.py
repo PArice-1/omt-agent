@@ -174,7 +174,8 @@ def test_load_history_missing_state_or_checkpointer_keeps_current_session(
     assert capsys.readouterr().out == ""
 
 
-def test_load_history_rejects_pending_execution_without_changing_current_session() -> None:
+def test_load_history_accepts_pending_execution_without_running_it() -> None:
+    """读取中断检查点只恢复上下文，不隐式执行待处理节点。"""
     async def execute() -> None:
         agent = Agent(
             FakeListChatModel(responses=["不应调用"]),
@@ -184,13 +185,12 @@ def test_load_history_rejects_pending_execution_without_changing_current_session
         target: RunnableConfig = {"configurable": {"thread_id": "pending"}}
         _ = await agent.ainvoke({"messages": [HumanMessage(content="待执行问题")]}, target)
         conversation = Conversation(agent, system_prompt="当前规则", skill_roots=[])
-        previous_config, previous_messages = conversation.config, conversation.messages
-
-        with pytest.raises(RuntimeError, match="未完成"):
-            await conversation.load_history("pending")
-
-        assert conversation.config is previous_config
-        assert conversation.messages is previous_messages
+        before = await agent.agent.aget_state(target)
+        await conversation.load_history("pending")
+        assert conversation.config.get("configurable", {})["thread_id"] == "pending"
+        assert [message.text for message in conversation.messages] == ["待执行问题"]
+        after = await agent.agent.aget_state(target)
+        assert after == before
 
     asyncio.run(execute())
 
@@ -200,19 +200,16 @@ def test_load_history_rejects_pending_execution_without_changing_current_session
     ToolMessage(content="只有工具结果", tool_call_id="unfinished"),
     AIMessage(content="", tool_calls=[{"name": "read_note", "args": {}, "id": "unfinished"}]),
 ])
-def test_load_history_rejects_incomplete_history(final_message: BaseMessage) -> None:
+def test_load_history_accepts_incomplete_history(final_message: BaseMessage) -> None:
+    """用户输入、工具结果和待执行工具请求都作为可读上下文保留。"""
     async def execute() -> None:
         agent = Agent(FakeListChatModel(responses=["未使用"]), checkpointer=InMemorySaver())
         target: RunnableConfig = {"configurable": {"thread_id": "incomplete"}}
         _ = await agent.agent.aupdate_state(target, {"messages": [final_message]}, as_node="model")
         conversation = Conversation(agent, system_prompt="当前规则", skill_roots=[])
-        previous_config, previous_messages = conversation.config, conversation.messages
-
-        with pytest.raises(RuntimeError, match="未完成"):
-            await conversation.load_history("incomplete")
-
-        assert conversation.config is previous_config
-        assert conversation.messages is previous_messages
+        await conversation.load_history("incomplete")
+        assert conversation.config.get("configurable", {})["thread_id"] == "incomplete"
+        assert conversation.messages == [final_message]
 
     asyncio.run(execute())
 

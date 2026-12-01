@@ -71,13 +71,12 @@ export class WorkspaceController {
   }
 
   dismissNotice = () => {
-    // Hiding presentation never acknowledges an uncertain run or unlocks sending.
+    // 关闭提示只影响展示，不更改运行结果或自动重发消息。
     this.patch({ notice: undefined, noticeSource: undefined, connectionError: undefined });
   };
 
   private isCurrent(generation: number) { return this.generation === generation; }
   private isRunning() { return this.aborters.size > 0 || Object.values(this.state.runs).some((run) => run.phase === "sending" || run.receiving); }
-  private hasUnknown() { return Object.values(this.state.runs).some((run) => run.phase === "unknown"); }
 
   connect = async (): Promise<boolean> => {
     if (this.state.connection !== "disconnected" || this.isRunning() || this.state.creating) return false;
@@ -157,6 +156,7 @@ export class WorkspaceController {
     if (!this.state.histories[id] && !this.state.runs[id]?.receiving) void this.loadHistory(id);
   };
 
+  /** 读取已保存上下文并原子替换临时视图，失败/取消不增加人工解锁状态。 */
   loadHistory = (id: string): Promise<void> => {
     if (this.state.connection !== "connected" || this.state.runs[id]?.receiving || this.state.runs[id]?.phase === "sending") return Promise.resolve();
     const existing = this.historyRequests.get(id);
@@ -172,9 +172,8 @@ export class WorkspaceController {
         if (!this.isCurrent(generation)) return;
         const run = this.state.runs[id];
         const updated = run?.phase === "completed" ? { ...run, message: undefined, answer: undefined, items: undefined, usage: usageFromHistory(history) }
-          : run?.phase === "unknown" ? { ...run, reviewed: true } : undefined;
-        // Replace history and remove completed temporary output atomically so
-        // subscribers can never observe a duplicate final answer in between.
+          : run && ["failed", "cancelled", "unknown"].includes(run.phase) ? { ...run, message: undefined, answer: undefined, items: undefined } : undefined;
+        // 历史与临时内容一次替换，成功和中断回合都不重复显示用户输入/助手输出。
         this.patch({ histories: { ...this.state.histories, [id]: { status: "ready", messages: history } },
           ...(updated ? { runs: { ...this.state.runs, [id]: updated } } : {}) });
       } catch (error) {
@@ -182,9 +181,6 @@ export class WorkspaceController {
         this.patch({ histories: { ...this.state.histories, [id]: {
           status: "error", messages, error: readErrorMessage(error),
         } } });
-        if (error instanceof ApiError && error.code === "session_incomplete" && this.state.runs[id]?.phase !== "completed") {
-          this.setRun(id, { ...this.state.runs[id], phase: "needs_attention", error: errorMessage(error) });
-        }
         if (error instanceof ApiError && error.code === "session_not_found") {
           this.patch({ selectedId: this.state.selectedId === id ? null : this.state.selectedId,
             sessions: this.state.sessions.filter((session) => session.session_id !== id),
@@ -199,7 +195,7 @@ export class WorkspaceController {
   };
 
   createSession = async (title?: string): Promise<boolean> => {
-    if (this.state.connection !== "connected" || this.state.creating || this.state.refreshing || this.isRunning() || this.hasUnknown()
+    if (this.state.connection !== "connected" || this.state.creating || this.state.refreshing || this.isRunning()
       || !this.runtime.getSnapshot().runtime?.ready || this.runtime.getSnapshot().pending) return false;
     if (title !== undefined && (Array.from(title).length > 200 || title.includes("\u0000"))) {
       this.patch({ notice: "标题不能超过 200 个字符，也不能包含 NUL。", noticeSource: "input" });
@@ -225,10 +221,11 @@ export class WorkspaceController {
     }
   };
 
+  /** 显式提交一条新输入；返回本轮是否完成，不自动重发或封锁失败会话。 */
   send = async (id: string, message: string): Promise<boolean> => {
     const run = this.state.runs[id];
-    if (this.state.connection !== "connected" || this.state.creating || this.state.refreshing || this.isRunning() || this.hasUnknown()
-      || ["needs_attention", "failed", "cancelled"].includes(run?.phase ?? "") || this.state.histories[id]?.status !== "ready"
+    if (this.state.connection !== "connected" || this.state.creating || this.state.refreshing || this.isRunning()
+      || this.state.histories[id]?.status !== "ready"
       || !this.runtime.getSnapshot().runtime?.ready || this.runtime.getSnapshot().runtime?.changing || this.runtime.getSnapshot().runtime?.busy
       || this.runtime.getSnapshot().pending) return false;
     const validation = validateMessage(message);
@@ -269,23 +266,22 @@ export class WorkspaceController {
           usage: current.runId && current.usage ? { ...current.usage, usage_complete: false, context_tokens: null,
             context_used_percent: null, context_remaining_tokens: null } : current.usage,
           error: stopped ? "已停止接收，正在尝试终止。结果未确认；工具可能仍在执行，副作用不会自动回滚。" : errorMessage(error),
-          runId: current.runId ?? (error instanceof ApiError ? error.runId : undefined), reviewed: false });
+          runId: current.runId ?? (error instanceof ApiError ? error.runId : undefined) });
       }
     } finally {
       this.aborters.delete(id);
       if (this.isCurrent(generation)) this.setRun(id, { ...this.state.runs[id], receiving: false });
     }
-    if (!this.isCurrent(generation) || !terminal || terminal.type !== "run.completed") return false;
-    // Read failures cannot turn a confirmed completed run into a failed run or resend it.
-    // A list request begun before completion may contain stale timestamps/order.
-    // Finish it first, then explicitly request a post-completion snapshot.
+    if (!this.isCurrent(generation)) return false;
+    // 失败/取消/断线也同步已保存的上下文；读取失败不改写运行结果或触发重发。
+    // 先等运行期间已有的列表读取完成，再取本轮结束后的新快照。
     const priorList = this.listRequest;
     const refreshList = async () => {
       if (priorList) await priorList;
       if (this.isCurrent(generation)) await this.refreshSessions();
     };
     await Promise.all([this.loadHistory(id), refreshList()]);
-    return this.isCurrent(generation);
+    return this.isCurrent(generation) && terminal?.type === "run.completed";
   };
 
   stop = (id: string) => {
@@ -293,12 +289,5 @@ export class WorkspaceController {
     if (!aborter || this.state.runs[id]?.stopping) return;
     this.setRun(id, { ...this.state.runs[id], stopping: true });
     aborter.abort();
-  };
-
-  acknowledgeUnknown = (id: string) => {
-    const run = this.state.runs[id];
-    if (run?.phase === "unknown" && run.reviewed && this.state.histories[id]?.status === "ready") {
-      this.setRun(id, { phase: "idle" });
-    }
   };
 }

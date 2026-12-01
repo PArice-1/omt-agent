@@ -19,7 +19,7 @@ handle_command 返回 run / handled / exit，并只在 Manager.open_session 成�
 - 编号只绑定最近展示的 ID。列表后新增记录不改变旧映射；Manager 在激活前重新查索引与目录归属。无效编号、0、格式错误不执行模型。
 - Manager.open_session 校验历史并刷新修改时间，返回 LoadedSession；成功后 CLI 更新当前选择、单独展示历史和警告、清空旧编号。失败保持旧选择，目标删除/移出目录会清空映射。
 - 更新时间失败属于部分失败：提示警告但继续使用已加载目标，不能误写旧 ID。SQLite 查询错误和检查点错误单独提示，不展示底层异常原文。
-- 与旧 CLI 的差别：无检查点的合法索引现在可作为空会话恢复，与 API 一致；已有但未完成检查点仍拒绝。原缺失状态失败用例改为真实未完成检查点，目标是验证失败时不切换。成功回合现在也由 Manager 更新时间，不仅恢复时更新；列表查询仍不更新时间。
+- 与旧 CLI 的差别：无检查点的合法索引现在可作为空会话恢复，与 API 一致；已有但未完成检查点也可恢复，后续输入在原 ID 中继续，不登记替代会话。成功回合现在也由 Manager 更新时间，不仅恢复时更新；列表查询仍不更新时间。
 
 ## 场景
 
@@ -32,7 +32,7 @@ handle_command 返回 run / handled / exit，并只在 Manager.open_session 成�
 | 无效编号 | /resume 和 resume 两种形式下的 0、负数、越界、字母、小数、额外参数、isdigit 为真但不能 int 转换的字符 | 提示当前会话、编号无效或用法，不显示历史、不执行模型、不写新索引，也不刷新旧修改时间 | test_resume_invalid_or_current_numbers_do_not_execute_or_register |
 | 未先查看列表 | 目录有历史，但直接 /resume 1 或 resume 1 | 提示先查看列表，不擅自推断编号 | test_resume_requires_a_displayed_list_before_selecting_a_number |
 | 记录失效 | 展示后，记录被删除或 workspace_path 改为其他目录 | get_session 复查拒绝，不展示旧状态、不执行模型，不登记当前空会话 | test_resume_revalidates_selected_record_before_switching |
-| 检查点未完成 | 索引存在，检查点只有待完成用户输入；恢复失败后输入普通问题 | 提示恢复失败，当前新会话仍可登记并执行，目标索引及修改时间保持原样 | test_resume_failed_switch_keeps_current_id_and_registration_state |
+| 检查点未完成 | 索引存在，检查点只有待完成用户输入；恢复后输入普通问题 | 显示中断历史，原 ID 下追加新问题/回答，仅一条索引，修改时间刷新 | test_resume_pending_history_continues_same_session_without_registration |
 | SQLite 查询错误 | 列表或单条记录查询抛 OperationalError | 显示查询/恢复错误，不执行模型、不登记额外会话 | test_resume_database_errors_are_reported_without_execution |
 | 更新时间写入失败 | 已恢复目标后，更新修改时间抛 SQLite 错误，再提交普通输入并查看列表 | 明确提示部分失败，目标仍为当前 0，不重复登记，继续请求写入目标检查点，修改时间保持旧值 | test_resume_timestamp_update_failure_keeps_restored_session_usable |
 | 空列表 | 当前目录无索引，使用 /resume 或 resume 查看列表，再输入 /resume 0 | 仅显示当前 0，不创建数据库记录 | test_resume_empty_directory_displays_only_current_without_creating_index |
@@ -57,6 +57,6 @@ basedpyright --pythonpath .venv/bin/python src/omt/cli src/omt/core/session_mana
 ## 覆盖限制
 
 - 交互由异步输入替身驱动，不证明真实终端宽度/键盘编辑；真实内存 PromptSession 和 SIGINT 见 [CLI 测试](cli.md)。
-- 启动不自动恢复上次会话；不支持图中断恢复、删除/重命名命令或检查点修复。
+- 启动不自动恢复上次会话；支持带中断上下文的新一轮对话，不自动续跑旧图节点；不提供删除/重命名命令。
 - 目录归属不是多用户权限或沙箱；不保证外部进程修改索引与检查点时的跨连接原子性。
 - 时间按文本字段排序，外部写入须统一 UTC 格式；标题折行不等于过滤任意终端控制字符。

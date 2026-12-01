@@ -374,9 +374,10 @@ def test_stream_tool_markdown_multiline_and_history_restore(
 
 @pytest.mark.parametrize("quit_during_run", [False, True])
 @pytest.mark.usefixtures("cli_db")
-def test_cancel_or_quit_running_tool_waits_for_cleanup_and_keeps_failure_guard(
+def test_cancel_or_quit_running_tool_cleans_up_and_allows_continuation(
     quit_during_run: bool,
 ) -> None:
+    """运行取消会清理工具；未退出时可在原会话继续，旧工具不自动重放。"""
     async def execute() -> None:
         started, cleaned, closed = asyncio.Event(), asyncio.Event(), asyncio.Event()
         calls: list[str] = []
@@ -393,7 +394,7 @@ def test_cancel_or_quit_running_tool_waits_for_cleanup_and_keeps_failure_guard(
                 cleaned.set()
         model = LocalModel(responses=[AIMessage(content="", tool_calls=[{
             "name": "wait_here", "args": {}, "id": "wait-1",
-        }])])
+        }]), AIMessage(content="取消后继续完成")])
         app = OmtApp(runtime_factory=factory_for(model, tools=[wait_here], closed=closed))
         async with app.run_test(size=(90, 30)) as pilot:
             await idle(pilot, app)
@@ -412,11 +413,11 @@ def test_cancel_or_quit_running_tool_waits_for_cleanup_and_keeps_failure_guard(
             if not quit_during_run:
                 await idle(pilot, app)
                 _ = app.composer.clear()
-                _ = app.composer.insert("不能重跑")
+                _ = app.composer.insert("继续")
                 await pilot.press("enter")
                 await idle(pilot, app)
                 assert calls == ["run"]
-                assert any("上次运行未完成" in bubble.text for bubble in app.query(ChatMessage))
+                assert any("取消后继续完成" in bubble.text for bubble in app.query(ChatMessage))
                 await pilot.press("ctrl+q")
         assert cleaned.is_set() and closed.is_set()
     asyncio.run(execute())
