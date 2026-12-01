@@ -6,7 +6,7 @@ import sqlite3
 from collections.abc import AsyncGenerator, Iterator, Sequence
 from contextlib import asynccontextmanager, closing
 from pathlib import Path
-from typing import Any, Self, cast, override
+from typing import Any, Self, override
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -280,32 +280,6 @@ def test_http_errors_are_sanitized_and_failed_run_is_not_retried(options: ApiSet
         assert response.status_code == 503
         assert response.json()["error"]["code"] == "storage_unavailable"
         assert "sessions" not in response.json()["error"]["message"]
-
-
-def test_failed_model_run_logs_only_safe_diagnostics(options: ApiSettings, caplog: pytest.LogCaptureFixture) -> None:
-    """模拟上游拒绝真实执行入口的一轮，日志能定位失败但不泄露错误原文。"""
-    class RejectedModel(LocalModel):
-        @override
-        async def _agenerate(
-            self, messages: list[BaseMessage], stop: list[str] | None = None,
-            run_manager: AsyncCallbackManagerForLLMRun | None = None, **kwargs: object,
-        ) -> ChatResult:
-            from litellm.exceptions import AuthenticationError
-
-            raise AuthenticationError(
-                "private-upstream-marker", llm_provider="deepseek", model="test-model",
-            )
-
-    with TestClient(application(options, RejectedModel(responses=[]))) as client:
-        session_id = new_session(client)
-        response = client.post(f"/api/omt/sessions/{session_id}/runs", json={"message": "private-prompt-marker"})
-        assert response.status_code == 502
-        assert response.json()["error"]["code"] == "run_failed"
-        run_id = cast(object, response.json()["error"]["run_id"])
-        assert isinstance(run_id, str) and run_id in caplog.text
-        assert "AuthenticationError" in caplog.text and "status=401" in caplog.text
-        for private_value in ("private-upstream-marker", "private-prompt-marker", "test-only-key"):
-            assert private_value not in response.text and private_value not in caplog.text
 
 
 def test_timestamp_failure_returns_completed_with_warning(

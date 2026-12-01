@@ -1,7 +1,6 @@
 """固定工作目录的异步会话管理；检查点是跨请求历史来源，不维护全局当前会话。"""
 
 import asyncio
-import logging
 import sqlite3
 from collections.abc import AsyncGenerator, Callable, Sequence
 from contextlib import asynccontextmanager
@@ -18,9 +17,6 @@ from .conversation import Conversation
 from .events import EventHandler, RunEvent
 from .usage import UsageSnapshot, usage_from_messages
 from .store import SessionRecord, SessionStore
-
-
-_logger = logging.getLogger(__name__)
 
 
 class SessionError(Exception):
@@ -231,12 +227,6 @@ class SessionManager:
             except Exception as exc:
                 # 内存历史不提交，不代表工具副作用或检查点回滚；拒绝静默重试。
                 self._tainted.add(session_id)
-                # SDK 的异常原文可能包含密钥、请求或响应；只记类型、运行 ID 和数字状态。
-                status = vars(exc).get("status_code")
-                _logger.warning(
-                    "run_failed run_id=%s error_type=%s status=%s", run_id, type(exc).__name__,
-                    status if type(status) is int and 100 <= status <= 599 else "-",
-                )
                 raise SessionError("run_failed", "本轮执行失败，可能已有工具副作用，请检查会话", run_id=run_id) from exc
             _, warnings = await self._touch(session_id)
             return RunResult(session_id, run_id, answer, warnings, usage_from_messages(conversation.messages))

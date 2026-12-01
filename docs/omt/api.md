@@ -128,8 +128,6 @@ curl -N "http://127.0.0.1:8000/api/omt/sessions/$SESSION_ID/runs/stream" \
 | 503 | `storage_unavailable`、`manager_closed`、`runtime_not_ready`、`configuration_save_failed` |
 | 500 | `internal_error` |
 
-定位 `run_failed` 时，可使用响应中的 `run_id` 在后端日志查找对应异常类型和 SDK 提供的数字状态（无状态时为 `-`）；日志不输出提示、凭据或异常原文。`/health` 成功只表示 API 存活，不代表模型请求可用。
-
 确认接口若配置保存成功但启用失败，仍返回 200，`configuration_saved=true`，`error` 非空，`runtime_ready` 表示是否仍有可用实例；它可能是旧模型。保存失败可能已经逐文件部分写入，不承诺跨文件事务。
 
 SSE 接纳前返回普通 HTTP 错误；`run.started` 表示完成占位及历史校验，尚不保证上游可达。接纳后失败使用 `run.failed`，HTTP 状态不会从已发送的 200 改成 502。只有 `run.completed` 表示成功；EOF 或心跳不是成功终态。
