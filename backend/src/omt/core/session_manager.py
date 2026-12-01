@@ -57,7 +57,7 @@ class SessionManager:
     """一个进程内的会话互斥、容量控制和运行清理。
 
     不缓存 Conversation：每次操作从最新检查点装载，避免内存历史过期。
-    无检查点视为空会话；已有但未完成的检查点拒绝直接追加输入。
+    无检查点视为空会话；失败或取消后的上下文仍可读取并接收下一轮输入。
     锁不是多进程租约，不支持另一个 CLI/worker 同时写同一个会话。
     """
 
@@ -92,7 +92,6 @@ class SessionManager:
         self._running: int = 0  # 已接纳、尚未结束的 run 操作数。
         self._busy: set[str] = set()  # 正在运行、读取或激活的会话 ID，同会话不能重入。
         self._active: set[asyncio.Task[object]] = set()  # 关闭时需要取消并等待的操作任务。
-        self._tainted: set[str] = set()  # 本进程观察到失败/取消、需检查恢复的会话 ID。
         self._closed: bool = False
 
     @property
@@ -156,8 +155,6 @@ class SessionManager:
     ) -> Conversation:
         """加载最新历史；event_handler 仅绑定本次调用，不影响同 Manager 的其他入口。"""
         _ = await self._record(session_id)
-        if session_id in self._tainted:
-            raise SessionError("session_incomplete", "上次运行未完成，需人工检查检查点后恢复")
         config: RunnableConfig = {"configurable": {"thread_id": session_id}}
         snapshot = await self._agent.agent.aget_state(config)
         if snapshot.created_at is None:
@@ -168,10 +165,7 @@ class SessionManager:
         conversation = Conversation(
             self._agent, config=config, skill_roots=[], event_handler=event_handler,
         )
-        try:
-            await conversation.load_history(session_id)
-        except (ValueError, RuntimeError) as exc:
-            raise SessionError("session_incomplete", "会话检查点未完成，不能直接追加输入") from exc
+        await conversation.load_history(session_id)
         return conversation
 
     async def get_history(self, session_id: str) -> list[AnyMessage]:
@@ -218,24 +212,19 @@ class SessionManager:
                 if on_started is not None:
                     on_started(run_id)
                 answer = await conversation.arun(message)
-            except asyncio.CancelledError:
-                self._tainted.add(session_id)
-                raise
             except sqlite3.Error as exc:
-                self._tainted.add(session_id)
-                raise SessionError("storage_unavailable", "执行期间会话存储异常，请检查会话后恢复", run_id=run_id) from exc
+                raise SessionError("storage_unavailable", "执行期间会话存储异常，请检查存储后继续", run_id=run_id) from exc
             except Exception as exc:
-                # 内存历史不提交，不代表工具副作用或检查点回滚；拒绝静默重试。
-                self._tainted.add(session_id)
-                raise SessionError("run_failed", "本轮执行失败，可能已有工具副作用，请检查会话", run_id=run_id) from exc
+                # 报告本轮失败，但不封锁会话；后续新输入使用已保存的上下文。
+                raise SessionError("run_failed", "本轮执行失败，可在原会话输入“继续”；工具副作用不会回滚", run_id=run_id) from exc
             _, warnings = await self._touch(session_id)
             return RunResult(session_id, run_id, answer, warnings, usage_from_messages(conversation.messages))
 
     async def rebuild(self, agent: Agent) -> "SessionManager":
         """空闲时用新 agent 创建继任 Manager，成功后关闭当前实例。
 
-        agent 必须使用同一个 Checkpointer；Store、目录、提示词、Skills、容量及
-        失败会话保护完整保留。不复制历史、不登记会话。有运行/历史/激活操作时
+        agent 必须使用同一个 Checkpointer；Store、目录、提示词、Skills 及容量
+        完整保留。不复制历史、不登记会话。有运行/历史/激活操作时
         立即拒绝，不为切换取消请求。生命周期由入口顺序管理；构建失败时当前
         实例仍可用，成功后调用方须改用返回的新实例。
         """
@@ -249,7 +238,6 @@ class SessionManager:
             system_prompt=self._system_prompt, skill_roots=self._skill_roots,
             max_concurrent_runs=self._max_runs,
         )
-        successor._tainted.update(self._tainted)
         # 空闲检查至交接之间不让出事件循环；旧实例不再接纳操作。
         await self.aclose()
         return successor

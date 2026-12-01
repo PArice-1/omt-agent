@@ -64,7 +64,7 @@
 | 新厂商相同交互 | 临时注册 second 后选择该厂商 | 使用同一交互，完整目录地址来自注册项，默认厂商正确 | test_new_registered_provider_uses_same_simple_selection |
 | 禁止行内参数 | /login bad-argument，再退出 | 不发送给模型、不保存 | test_login_with_arguments_is_not_sent_to_model_or_saved |
 | 真实终端秘密清理 | PromptSession/pipe 输入 Key 后 EOF，或直接选择模型编号 | Key 不在历史/缓冲，历史对象、普通显示和原校验器恢复；无保存确认；EOF 无文件 | test_real_terminal_key_history_and_validator_are_restored |
-| 新模型 SDK 能力与失败保护 | 原会话失败后切到 SDK 声明 high 的 pro；旧目录保留 high→max | high 直接传 high，不使用旧映射；新 Manager 继续拒绝失败会话，换模型不能绕过保护 | test_model_switch_uses_sdk_capabilities_and_keeps_failed_session_guard |
+| 新模型 SDK 能力与失败后继续 | 原会话失败后切到 SDK 声明 high 的 pro；旧目录保留 high→max | high 直接传 high，不使用旧映射；新 Manager 可读取原会话并接纳“继续”，换模型不丢历史 | test_model_switch_uses_sdk_capabilities_and_allows_failed_session_continuation |
 | 组装失败/取消与重试 | 第二次 Agent 组装失败，或在 Event 等待时并发切换并取消 | 失败/取消保留原 Manager 和模型；并发切换报 busy，不强制取消运行；之后可重试成功，测试任务 finally 回收 | test_failed_or_cancelled_model_switch_keeps_runtime_and_allows_retry |
 | 保存后切换失败 | 已运行 flash，选 pro 后 SDK 构建失败，再普通消息 | 默认 pro 已保存，当前仍由 flash 回答，明确提示两种状态且不泄露错误原文 | test_switch_failure_keeps_running_model_but_records_saved_default |
 | 首次保存后初始化失败 | 初次登录完成后 SDK 失败 | 配置已保存，CLI 仍允许登录/退出，普通消息被阻止，安全提示 | test_initialization_failure_after_login_keeps_cli_available |

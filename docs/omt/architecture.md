@@ -29,7 +29,7 @@ core 是与入口无关的共用核心，不限定于编码场景。核心不导
 
 | 模块 | 职责 | 不承担的工作 |
 | --- | --- | --- |
-| [cli/app.py](../../backend/src/omt/cli/app.py) | 默认 TUI / --plain 路由；保留逐行交互生命周期、延迟会话和 Manager 调用 | 检查点加载、并发和失败保护 |
+| [cli/app.py](../../backend/src/omt/cli/app.py) | 默认 TUI / --plain 路由；保留逐行交互生命周期、延迟会话和 Manager 调用 | 检查点加载、并发和中断上下文 |
 | [cli/login.py](../../backend/src/omt/cli/login.py) | 逐行 /login 选择、隐藏首次 Key、厂商登录状态与模型列表展示 | JSON 读写、厂商协议、运行模型切换 |
 | [core/model_configuration.py](../../backend/src/omt/core/model_configuration.py) | 类型化 API 登录、凭据复用、完整目录与缓存、默认选择持久化及只读 list_configured_models 快捷列表 | 终端提示、会话编排、聊天请求、数据库初始化 |
 | [cli/commands.py](../../backend/src/omt/cli/commands.py) | 逐行 /resume、退出、编号映射和当前选择 | 模型执行、直接读写 Store |
@@ -68,7 +68,7 @@ CLI 和 HTTP 默认都通过 `bootstrap.open_session_runtime(options)`，由 Ses
 3. 持有一个 AsyncSqliteSaver，创建 Store 与 Manager。
 4. 退出先关闭当前 Manager，取消并等待活跃历史/运行操作，再关闭 Saver 连接。
 
-共用 SessionRuntime 提供只读 `manager`/`thinking`/`changing` 和异步 `set_thinking_level(level)`、`set_model(provider, model_name)`。前者结合当前连接快照与模型能力解析等级；后者显式重读所选模型定义和认证，保留请求思考等级，当前模型不提供该等级时实际按 none。两者共用重建链：初始化 Model、创建 Agent，再调用旧 Manager.rebuild(agent) 创建继任 Manager；全部成功后才发布新 Manager、设置和目录快照。构建失败/取消保持旧实例及状态；不请求模型试运行，Runtime 自身不写配置。MCP 工具复用启动发现结果，整个生命周期复用同一个 Saver。HTTP 的模型/思考设置也是进程级且不持久化；与 CLI 一样重建时保留历史和失败保护。HTTP 主动提交不可选等级时拒绝，切模型继承旧等级时允许回退。ApiRuntime 在切换前检查会话忙碌及请求借用计数，切换期间拒绝新会话操作，防止请求尚未进入 Manager 占位就被交接。HTTP 只提供 create_app(runtime_factory=...) 一个注入入口，工厂返回 SessionRuntime 的异步上下文；会话操作始终使用其中的当前 Manager，不再提供绕过 Runtime 的固定 Manager 模式。
+共用 SessionRuntime 提供只读 `manager`/`thinking`/`changing` 和异步 `set_thinking_level(level)`、`set_model(provider, model_name)`。前者结合当前连接快照与模型能力解析等级；后者显式重读所选模型定义和认证，保留请求思考等级，当前模型不提供该等级时实际按 none。两者共用重建链：初始化 Model、创建 Agent，再调用旧 Manager.rebuild(agent) 创建继任 Manager；全部成功后才发布新 Manager、设置和目录快照。构建失败/取消保持旧实例及状态；不请求模型试运行，Runtime 自身不写配置。MCP 工具复用启动发现结果，整个生命周期复用同一个 Saver。HTTP 的模型/思考设置也是进程级且不持久化；与 CLI 一样重建时保留完整及中断上下文。HTTP 主动提交不可选等级时拒绝，切模型继承旧等级时允许回退。ApiRuntime 在切换前检查会话忙碌及请求借用计数，切换期间拒绝新会话操作，防止请求尚未进入 Manager 占位就被交接。HTTP 只提供 create_app(runtime_factory=...) 一个注入入口，工厂返回 SessionRuntime 的异步上下文；会话操作始终使用其中的当前 Manager，不再提供绕过 Runtime 的固定 Manager 模式。
 
 `run_cli(manager_factory=...)` 和 `OmtApp(runtime_factory=...)` 可注入固定 Manager，此时不读取额外模型配置，不支持运行中切换；也可注入提供 SessionRuntime 的异步工厂。调用方应每次通过 runtime.manager 取得最新实例，不再使用切换前的引用。
 
@@ -85,7 +85,7 @@ SessionSettings 共享 db_path、workspace_path、max_concurrent_runs、skill_ro
 - Composer 对已接纳普通输入保留最多 50 条内存历史及未发送草稿，不记录命令或密码、不写 SQLite；首/末行方向键回看，其他光标/选择编辑照常。输入框按软换行后的实际高度在 1～6 行间伸缩；收起菜单或尺寸变化不会丢失文本。
 - TUI `/resume` 打开选择面板，不保留逐行的编号或裸词别名；未知斜杠命令提示而非执行。命令兼容差异见[使用说明](cli.md#默认-tui)，不影响 SQLite、JSON 或 Manager 接口。
 - RunEvent 回调只同步投递 Textual Message；UI 异步增量渲染 Markdown/折叠工具输出，不在 core 依赖或调用 Textual。工具屏幕缓冲最多保留末尾 16000 字符，数据库历史不裁剪；向上回看不强制滚到底部。
-- 成功恢复才更新当前选择并重绘历史，过滤系统消息；切换模型保留会话。取消/退出不回滚副作用，失败保护依旧由 Manager 保持；界面安全提示不展示底层异常原文。
+- 成功恢复才更新当前选择并重绘历史，过滤系统消息；切换模型保留会话。取消/退出保留中断上下文，但不回滚副作用；界面安全提示不展示底层异常原文。
 
 ### 逐行 CLI 交互（--plain / run_cli）
 
@@ -95,9 +95,9 @@ SessionSettings 共享 db_path、workspace_path、max_concurrent_runs、skill_ro
 - 首条普通请求才调用 Manager.create_session，以原文前 10 字符为标题。仅看列表、退出或输入 Ctrl-C 不登记空会话。登记失败不执行模型，下一次输入可重试；首轮开始后即使失败/取消也保留索引。
 - /resume 调用 Manager.list_sessions，只显示当前工作目录的记录。0 固定为当前选择；尚未登记时显示“新对话”和启动 UTC 时间。其他编号沿用 Store 修改时间排序，标题折为单行。
 - /resume N 只使用最近展示的编号映射，调用 Manager.open_session 复查归属、加载历史并刷新修改时间。成功后才替换 CLI 当前选择、展示历史与警告，并清空旧编号；失败保持旧选择，删除/移出目录的记录使旧映射失效。
-- 启动和 /thinking 展示请求等级、实际 effort 与可选等级（始终包含 none）；/thinking <level> 修改当前进程后续轮次使用的强度。不提供该等级时按 none 并提示，不把请求等级误当成实际 effort。命令不登记会话；重建不丢失当前选择、编号和历史，不绕过失败保护。
+- 启动和 /thinking 展示请求等级、实际 effort 与可选等级（始终包含 none）；/thinking <level> 修改当前进程后续轮次使用的强度。不提供该等级时按 none 并提示，不把请求等级误当成实际 effort。命令不登记会话；重建不丢失当前选择、编号和历史，失败会话也可继续。
 - 普通请求调用 Manager.run(..., event_handler=terminal.print_event)。最终回答已通过事件输出，入口不再次打印 answer；成功轮次由 Manager 刷新 updated_at。
-- 模型/工具失败后允许输入其他命令，但同一会话会被 Manager 标为需恢复，不能盲目重跑；可选择其他会话或退出检查。不再沿用旧 CLI 的失败后直接追加策略。
+- 模型/工具执行异常后保留上下文，同一会话可直接输入“继续”或其他新指令；不会自动重发旧输入，也不自动重放旧工具。
 - Ctrl-C 在输入与执行阶段均退出整个 CLI。执行时沿用 asyncio.run 默认 SIGINT 取消，Conversation 通过流上下文清理底层执行，Manager 先于 Saver 关闭。main 只捕获 KeyboardInterrupt；外部任务取消向上传播，不伪装成正常退出。同步工具线程、外部进程和已经发生的副作用不保证立即停止或撤销。
 
 CLI 配置和示例见[使用说明](cli.md)，交互证据见[CLI 测试](tests/cli.md)及[/resume 测试](tests/resume.md)。
@@ -136,7 +136,7 @@ Moonshot 默认连接国内开放平台 https://api.moonshot.cn/v1，Key 必须�
 
 上层 Model 构造、登录 DTO/确认步骤、运行切换、会话与 HTTP/SSE 字段不变。内部 ModelProvider 移除 thinking_level_maps，ModelDefinition 移除 thinkingLevelMap；旧 JSON 中该字段作为额外元数据忽略，普通读取不自动迁移文件，下一次保存对应厂商时才清理。load_model_store 与登录目录解析都会给省略 provider 的条目绑定外层厂商，显式错配仍由原有校验拒绝。
 
-逐行 CLI 的 Key 输入临时使用 DummyHistory，结束/取消后清空缓冲并恢复显示；登录期间暂停普通消息校验，退出后恢复。TUI 使用独立密码 Input，不进入聊天输入/历史，获取列表前及弹窗卸载时清空 Key 缓冲。每份变更 JSON 用 0600 临时文件原子替换，没有跨文件事务或跨进程锁；模型选择完成前取消不落盘，I/O 失败后可能需重新 /login。core 读取器仍严格只读，数据库初始化由 store 的显式函数承担，不放进配置保存或查询。首次登录启动运行环境，已有 Runtime 时由对应的逐行/TUI 控制器调用 set_model；选择已持久化但切换失败时保留旧运行模型并提示，二者不构成事务。会话选择、历史、检查点和失败保护不因切换而重置。
+逐行 CLI 的 Key 输入临时使用 DummyHistory，结束/取消后清空缓冲并恢复显示；登录期间暂停普通消息校验，退出后恢复。TUI 使用独立密码 Input，不进入聊天输入/历史，获取列表前及弹窗卸载时清空 Key 缓冲。每份变更 JSON 用 0600 临时文件原子替换，没有跨文件事务或跨进程锁；模型选择完成前取消不落盘，I/O 失败后可能需重新 /login。core 读取器仍严格只读，数据库初始化由 store 的显式函数承担，不放进配置保存或查询。首次登录启动运行环境，已有 Runtime 时由对应的逐行/TUI 控制器调用 set_model；选择已持久化但切换失败时保留旧运行模型并提示，二者不构成事务。会话选择、历史及中断检查点不因切换而重置。
 
 仓库内同名的 `agent/` 文件不是当前默认配置来源。切换工作目录或在导入后修改 HOME，不会自动重定位已计算的 `settings.root`。
 
@@ -209,16 +209,16 @@ Ollama 在调用侧显式选择 LiteLLM 的 `ollama_chat` 路由，使用原生 
 SessionManager(agent, store, *, workspace_path, system_prompt, skill_roots, max_concurrent_runs=1) 要求 Agent 配置 Checkpointer。store 仅保存索引，历史由 Checkpointer 负责；workspace_path 规范化后用于归属过滤，不 chdir，也不是沙箱。system_prompt 是正文，skill_roots 是搜索目录，[] 关闭发现，仅在无检查点时生效。max_concurrent_runs 限制同一实例的 run 操作，不限制图内部工具并发，满载立即拒绝、不排队。
 
 - _running：已接纳且未结束的 run 数；_busy：运行、读取或激活的会话 ID，同会话不可重入。
-- _active：关闭时要取消并等待的操作任务；_tainted：本进程观察到运行失败/取消、需人工检查的 ID；_closed：拒绝新操作的关闭标记。
+- _active：关闭时要取消并等待的操作任务；_closed：拒绝新操作的关闭标记。不维护失败会话黑名单。
 - 上述状态只属于当前进程与 Manager，不是持久化任务台账、跨进程锁或租约。CLI/API 复用同一实现，不代表分别启动的两个进程受同一把锁保护；不得同时写同一会话。
 
-每次 get_history、open_session 或 run 都从最新检查点装载独立 Conversation，不缓存 Runtime 或全局当前会话。无检查点视为空会话；已有状态要求图无待执行节点且最终消息是无工具请求的 AIMessage，未完成或失败会话不伪装成新会话。
+每次 get_history、open_session 或 run 都从最新检查点装载独立 Conversation，不缓存 Runtime 或全局当前会话。无检查点视为空会话；已有状态保留最新 messages，包括待完成的用户输入、工具请求/结果和部分助手输出；读取不执行图，也不因缺少最终回答而拒绝。
 
 get_history 只读取、不刷新修改时间。open_session 返回 LoadedSession(record, messages, warnings)，校验成功后刷新时间；原始消息由 CLI 决定如何显示，Manager 不改变当前选择。run 返回 RunResult(session_id, run_id, answer, warnings)，run_id 不是可查询后台任务。event_handler 只影响本轮，默认 None。新增可选同步 on_started(run_id)，仅在占位、归属和历史校验成功后、执行模型前通知；接纳前错误不调用它。HTTP 据此在响应头前区分普通错误，接纳后才发送 run.started。只读 busy/running 是本进程快照，不是持久化状态。
 
-`await manager.rebuild(agent)` 只在没有运行/历史/激活操作时允许交接，要求新 Agent 复用同一个 Checkpointer；创建新的 Manager，保留 Store、目录、提示词、Skills、容量及 `_tainted`，成功后关闭旧 Manager。历史不手动复制，下一轮仍从检查点读取；不登记或激活会话，不刷新索引时间。忙碌时立即拒绝，不取消现有请求。失败集合的交接封装在 Manager 内部，入口和 runtime 不访问其私有字段。
+`await manager.rebuild(agent)` 只在没有运行/历史/激活操作时允许交接，要求新 Agent 复用同一个 Checkpointer；创建新的 Manager，保留 Store、目录、提示词、Skills 及容量，成功后关闭旧 Manager。历史不手动复制，下一轮仍从检查点读取；不登记或激活会话，不刷新索引时间。忙碌时立即拒绝，不取消现有请求。失败不会封锁会话，新 Manager 仍从同一检查点读取上下文。
 
-运行失败/取消将 ID 加入 _tainted，后续读取/激活/运行均拒绝；模型重建仍保留此保护，进程重启后根据磁盘检查点判断，不等于失败回滚。模型、工具或终态错误转换为稳定 SessionError；仅最后更新时间失败仍返回成功，附 session_timestamp_update_failed，避免用户因元数据写入失败重跑有副作用的工具。aclose 拒绝新操作并取消/等待活跃历史与运行任务；调用方再关闭 Saver。
+运行失败/取消不再封锁读取、激活或下一轮执行；用户显式输入“继续”就是使用已有上下文的一次新执行，不要求人工解除标记。模型、工具或终态错误转换为稳定 SessionError；仅最后更新时间失败仍返回成功，附 session_timestamp_update_failed，避免用户因元数据写入失败重跑有副作用的工具。aclose 拒绝新操作并取消/等待活跃历史与运行任务；调用方再关闭 Saver。
 
 ### Conversation 初始化与一轮执行
 
@@ -236,11 +236,11 @@ Conversation(agent, config=None, *, system_prompt="", skill_roots=None, event_ha
 
 run()/arun() 只返回最终文本，不把 token、日志或工具进度拼入答案。完整原始消息保留系统规则、工具请求 ID、ToolMessage artifact 和模型元数据；下一轮提交完整历史，不能再次追加同一终态列表。终态缺失、消息为空、最终仍是工具结果/工具请求时抛错。
 
-成功前不改变内存 messages；异常或取消向上传播，取消不显示为普通执行失败。内存历史未提交不代表 Checkpointer、文件、进程或远程副作用回滚。Manager 不缓存失败实例，而是拒绝同 ID 继续执行。
+使用 Checkpointer 时，执行前先保存带稳定消息 ID 的用户输入；异常或取消后合并最新检查点、已完成工具结果与已收到的助手正文/reasoning 片段并保存，不将部分输出伪装为成功回答。取消继续向上传播。下一轮只为缺失结果的旧工具请求补充说明中断、结果未知的 error ToolMessage，保留已有结果，再附加新用户输入启动模型；不以 None 恢复旧工具节点，因此不会由恢复逻辑重复执行旧调用。模型仍可按新指令主动选择工具。底层无 Checkpointer 的 Conversation 只保证已完成的内存历史；应用 CLI/API 始终配置 SQLite。存储本身不可用、强制杀进程或未收到的输出不保证保存；文件与外部副作用不会回滚。
 
 ### 低层历史加载
 
-await conversation.load_history(thread_id) 只从当前 Agent 的 Checkpointer 加载根图最新状态，不运行模型/工具、不重新扫描 Skills、不读写索引，也不打印。它复制当前配置、替换 thread_id，并清除 checkpoint_id、checkpoint_ns、checkpoint_map，避免之后从旧具体快照分支。成功才同时替换 messages/config，保留原始消息对象；空白 ID、无状态/消息、待执行节点、非已完成 AI 终态或查询失败均不改变当前状态。取消也传播。调用方须与 run/arun 顺序使用；需要互斥应经 Manager。
+await conversation.load_history(thread_id) 只从当前 Agent 的 Checkpointer 加载根图最新状态，不运行模型/工具、不重新扫描 Skills、不读写索引，也不打印。它复制当前配置、替换 thread_id，并清除 checkpoint_id、checkpoint_ns、checkpoint_map，避免之后从旧具体快照分支。成功才同时替换 messages/config，保留原始消息对象；空白 ID、目标无检查点或查询失败不改变当前状态。待执行节点或缺少最终 AIMessage 不阻止加载；缺失工具结果只在用户发出下一轮输入时补齐。取消也传播。调用方须与 run/arun 顺序使用；需要互斥应经 Manager。
 
 逐行 CLI 的 terminal.display_history(messages) 与 TUI 的历史控件独立按历史顺序显示用户、助手、工具请求和结果；过滤系统提示词、artifact 和模型元数据，不重放工具开始/完成通知。工具名缺失用调用 ID，空历史提示暂无内容。字段过滤不等于正文或参数脱敏。
 
@@ -331,7 +331,7 @@ Bash 返回 exit_code、stdout、stderr、timed_out、truncated。非零退出�
 | 工具或 Skill | tools/、tools_manager.py、skills.py | [工具测试](tests/tools.md)、[Skills 测试](tests/skills.md) |
 | 基础系统提示词 | prompts/system.md、prompts/__init__.py、bootstrap.py | [提示词测试](tests/prompts.md)、CLI 集成测试 |
 
-当前不提供 OAuth 登录/刷新、自动恢复上次会话、/sessions 别名、图中断恢复流程、工具沙箱/审批、Bash 实时增量输出或自动 AST 工具发现。HTTP 已支持 SSE 和断线尝试取消，但没有后台任务、独立取消接口、事件补发、按 Session 模型持久化或多用户。底层 Agent 的中断测试通过，不代表应用入口已实现暂停恢复。
+当前不提供 OAuth 登录/刷新、自动选择上次会话、/sessions 别名、按旧图节点自动续跑、工具沙箱/审批、Bash 实时增量输出或自动 AST 工具发现。HTTP 已支持 SSE 和断线尝试取消，但没有后台任务、独立取消接口、事件补发、按 Session 模型持久化或多用户。应用支持失败/取消后带上下文的新一轮对话，不等于 LangGraph Command 暂停点恢复。
 
 源码跟踪注意：交付前使用 git check-ignore -v <path> 检查新增文件，保持源码可跟踪并保留敏感配置的忽略保护。
 

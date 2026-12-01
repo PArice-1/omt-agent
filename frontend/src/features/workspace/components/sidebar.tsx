@@ -13,10 +13,11 @@ interface Props {
   onConnection(): void;
   onModels(): void;
 }
+/** 展示会话和运行提醒；只对活动操作加锁，失败或结果未知不阻止新建会话。 */
 export function Sidebar({ state, expanded, settingsBusy, sessionReady = true, onNew, onSelect, onRefresh, onConnection, onModels }: Props) {
   const connected = state.connection === "connected";
   const connectionIssue = connected && state.backendStatus === "unavailable";
-  const locked = state.creating || state.refreshing || settingsBusy || Object.values(state.runs).some((run) => run.receiving || ["sending", "unknown"].includes(run.phase));
+  const locked = state.creating || state.refreshing || settingsBusy || Object.values(state.runs).some((run) => run.receiving || run.phase === "sending");
   return <aside id="session-sidebar" className={`sidebar ${expanded ? "is-expanded" : ""}`} aria-label="会话导航">
     <div className="brand" aria-label="OMT"><span className="brand-mark"><Sparkles size={23} /></span><span>omt<span className="brand-period">.</span></span><span className="brand-caption">workspace</span></div>
     <button className="new-session-button" onClick={connected ? onNew : onConnection} disabled={connected && locked}><Plus size={18} />新建会话<span>＋</span></button>
@@ -27,7 +28,7 @@ export function Sidebar({ state, expanded, settingsBusy, sessionReady = true, on
         return <button key={session.session_id} className={`session-item ${state.selectedId === session.session_id ? "active" : ""}`} onClick={() => onSelect(session.session_id)} aria-current={state.selectedId === session.session_id ? "true" : undefined}>
           <MessageSquare size={16} /><span className="session-label"><span>{sessionTitle(session.title)}</span><time>{formatTimestamp(session.updated_at)}</time></span>
           {phase === "sending" || state.runs[session.session_id]?.receiving ? <LoaderCircle size={14} className="spin" aria-label="正在执行" /> :
-            phase === "unknown" || phase === "needs_attention" || phase === "failed" || phase === "cancelled" ? <CircleAlert size={14} className="warning-icon" aria-label="需要检查" /> :
+            phase === "unknown" || phase === "failed" || phase === "cancelled" ? <CircleAlert size={14} className="warning-icon" aria-label="需要检查" /> :
               state.selectedId === session.session_id ? <span className="active-dot" /> : null}
         </button>;
       })}

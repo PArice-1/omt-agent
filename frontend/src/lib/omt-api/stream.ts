@@ -9,7 +9,7 @@ const invalid = () => new ApiError(200, "invalid_response", "流式事件格式�
 const MAX_FRAME = 2 * 1024 * 1024;
 const MAX_STREAM = 16 * 1024 * 1024;
 const admissionCodes = new Set([
-  "session_not_found", "session_busy", "session_incomplete", "manager_busy", "configuration_invalid",
+  "session_not_found", "session_busy", "manager_busy", "configuration_invalid",
   "invalid_request", "capacity_exceeded", "storage_unavailable", "manager_closed", "runtime_not_ready", "internal_error",
 ]);
 

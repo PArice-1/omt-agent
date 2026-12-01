@@ -176,6 +176,44 @@ describe("workspace user flows with the real API client", () => {
     expect(runs).toBe(1);
   });
 
+  it.each(["run.failed", "run.cancelled"] as const)("原会话收到 %s 后可直接输入继续", async (type) => {
+    const user = userEvent.setup();
+    const prompts: string[] = [];
+    const saved: MessageResponse[] = [
+      { role: "user", text: "原始任务", tool_calls: [] },
+      { role: "assistant", text: "已处理的部分", tool_calls: [] },
+    ];
+    server.use(
+      http.get(base + "/sessions", () => HttpResponse.json([sessionA])),
+      http.get(base + "/sessions/session-a/messages", () => HttpResponse.json(prompts.length > 1 ? [
+        ...saved, { role: "user", text: "继续", tool_calls: [] },
+        { role: "assistant", text: "分析完成", tool_calls: [] },
+      ] : prompts.length ? saved : [])),
+      http.post(base + "/sessions/session-a/runs/stream", async ({ request }) => {
+        const body: unknown = await request.json();
+        if (typeof body === "object" && body !== null && "message" in body && typeof body.message === "string") prompts.push(body.message);
+        if (prompts.length > 1) return sseResponse();
+        const event: RunEvent = { ...terminal, type, data: { code: "run_cancelled", message: "本轮已中断" } };
+        return new HttpResponse(frame(runEvents()[0]) + frame(event), { headers: { "Content-Type": "text/event-stream" } });
+      }),
+    );
+    renderWorkspace();
+    await connect(user);
+    const input = screen.getByRole("textbox", { name: "消息" });
+    await waitFor(() => expect(input).toBeEnabled());
+    await user.type(input, "原始任务");
+    await user.click(screen.getByRole("button", { name: "发送消息" }));
+    expect(await screen.findByText("已处理的部分")).toBeInTheDocument();
+    await waitFor(() => expect(input).toBeEnabled());
+    expect(prompts).toEqual(["原始任务"]);
+    await user.clear(input);
+    await user.type(input, "继续");
+    await user.click(screen.getByRole("button", { name: "发送消息" }));
+    await waitFor(() => expect(prompts).toEqual(["原始任务", "继续"]));
+    expect(await screen.findByText("分析完成")).toBeInTheDocument();
+    await waitFor(() => expect(input).toBeEnabled());
+  });
+
   it("does not automatically resend an uncertain execution", async () => {
     const user = userEvent.setup();
     let runs = 0;
@@ -190,18 +228,13 @@ describe("workspace user flows with the real API client", () => {
     await user.type(screen.getByRole("textbox", { name: "消息" }), "执行一次");
     await user.click(screen.getByRole("button", { name: "发送消息" }));
     await waitFor(() => expect(screen.getByText("结果未确认，请勿重复发送")).toBeInTheDocument());
-    expect(screen.getByRole("button", { name: "发送消息" })).toBeDisabled();
-    await user.click(screen.getByRole("button", { name: "连接待检查" }));
-    expect(screen.getByText(/断开将丢失本页跟踪信息/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "断开连接" })).toBeEnabled();
-    await user.click(screen.getByRole("button", { name: "检查连接" }));
-    await waitFor(() => expect(screen.getByRole("button", { name: "本机已连接" })).toBeInTheDocument());
-    expect(screen.getByRole("button", { name: "发送消息" })).toBeDisabled();
-    await user.click(screen.getByRole("button", { name: "关闭弹窗" }));
-    await user.click(screen.getByRole("button", { name: "读取历史，人工检查" }));
-    await user.click(await screen.findByRole("button", { name: "我已检查历史，允许继续" }));
-    expect(screen.getByRole("textbox", { name: "消息" })).toBeEnabled();
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "消息" })).toBeEnabled());
     expect(runs).toBe(1);
+    expect(screen.queryByRole("button", { name: "我已检查历史，允许继续" })).not.toBeInTheDocument();
+    await user.clear(screen.getByRole("textbox", { name: "消息" }));
+    await user.type(screen.getByRole("textbox", { name: "消息" }), "继续");
+    await user.click(screen.getByRole("button", { name: "发送消息" }));
+    await waitFor(() => expect(runs).toBe(2));
   });
 
   it("dismisses a failed list refresh after a confirmed run and recovers on the next successful read", async () => {
@@ -415,12 +448,15 @@ describe("workspace user flows with the real API client", () => {
     expect(changes).toBe(2);
   });
 
-  it("stops the stream from the UI without reporting a confirmed cancellation or retrying", async () => {
+  it("stops receiving, synchronizes partial context and permits a new message", async () => {
     const user = userEvent.setup();
     let runs = 0;
     server.use(
       http.get(base + "/sessions", () => HttpResponse.json([sessionA])),
-      http.get(base + "/sessions/session-a/messages", () => HttpResponse.json([])),
+      http.get(base + "/sessions/session-a/messages", () => HttpResponse.json(runs ? [
+        { role: "user", text: "只运行一次", tool_calls: [] },
+        { role: "assistant", text: "分析完成", tool_calls: [] },
+      ] : [])),
       http.post(base + "/sessions/session-a/runs/stream", ({ request }) => {
         runs += 1;
         return new HttpResponse(new ReadableStream<Uint8Array>({ start(controller) {
@@ -440,7 +476,7 @@ describe("workspace user flows with the real API client", () => {
     expect(screen.getByText(/已停止接收，正在尝试终止/)).toBeInTheDocument();
     expect(screen.getByText("分析完成")).toBeInTheDocument();
     expect(screen.queryByText("本轮已收到取消终态")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "发送消息" })).toBeDisabled();
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "消息" })).toBeEnabled());
     expect(runs).toBe(1);
   });
 

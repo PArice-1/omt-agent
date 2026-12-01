@@ -1,6 +1,6 @@
 import type { MessageResponse, SessionResponse, ThinkingResponse, UsageSnapshot } from "@/lib/omt-api/contracts";
 
-export type RunPhase = "idle" | "sending" | "completed" | "rejected" | "needs_attention" | "failed" | "cancelled" | "unknown";
+export type RunPhase = "idle" | "sending" | "completed" | "rejected" | "failed" | "cancelled" | "unknown";
 export type StreamItem =
   | { kind: "assistant"; id: string; text: string; reasoning: string; completed: boolean }
   | { kind: "tool"; id: string; name: string; input?: unknown; deltas: unknown[]; result?: unknown; status: "running" | "success" | "error" };
@@ -11,7 +11,6 @@ export interface RunState {
   error?: string;
   runId?: string;
   warnings?: string[];
-  reviewed?: boolean;
   receiving?: boolean;
   stopping?: boolean;
   thinking?: ThinkingResponse | null;

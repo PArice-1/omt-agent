@@ -135,7 +135,7 @@ async def run_cli(
                 print("[会话存储失败] 暂时无法加载会话，本轮尚未执行。")
             except SessionError as exc:
                 print(f"[会话执行失败] {exc}")
-                print("可切换其他会话，或退出后检查恢复；未完成会话不会自动重跑。")
+                print("可在原会话输入“继续”；不会自动重发，工具副作用不会回滚。")
             else:
                 # 回答已经通过事件显示，只展示非致命警告，不重复打印 answer。
                 state.usage = result.usage

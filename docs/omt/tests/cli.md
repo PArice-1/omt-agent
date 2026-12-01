@@ -6,7 +6,7 @@
 
 源码：[app.py](../../../backend/src/omt/cli/app.py)、[terminal/plain.py](../../../backend/src/omt/cli/terminal/plain.py)、[settings.py](../../../backend/src/omt/cli/settings.py)，共同使用 [SessionManager](../../../backend/src/omt/core/session_manager.py) 和 [bootstrap](../../../backend/src/omt/core/bootstrap.py)。
 
-测试：[test_app.py](../../../backend/tests/cli/test_app.py)、[test_terminal.py](../../../backend/tests/cli/test_terminal.py)、[test_lifecycle.py](../../../backend/tests/cli/test_lifecycle.py)。命令选择与恢复另见 [/resume 测试](resume.md)；推理强度展示/切换、重建与失败保护见[推理强度测试](thinking.md)；底层模型解析另见[配置与组装测试](session-and-config.md)。
+测试：[test_app.py](../../../backend/tests/cli/test_app.py)、[test_terminal.py](../../../backend/tests/cli/test_terminal.py)、[test_lifecycle.py](../../../backend/tests/cli/test_lifecycle.py)。命令选择与恢复另见 [/resume 测试](resume.md)；推理强度展示/切换、重建与失败后继续见[推理强度测试](thinking.md)；底层模型解析另见[配置与组装测试](session-and-config.md)。
 
 防止迁出旧 session/runtime 模块后出现空索引、CLI 绕过 Manager、重复打印、历史丢失，以及取消导致工具/SQLite 资源泄漏。旧 test_session.py 被按职责拆分，不再模拟已删除的 Runtime 工厂或 CLI 私有函数；尽量改用真实 Manager、图和检查点验证结果。
 
@@ -47,11 +47,11 @@ CLI/API 共用 Manager 的补充集成场景在 [test_api.py](../../../backend/t
 
 | 场景 | 输入 / 前置条件 | 预期结果 | 对应测试 |
 | --- | --- | --- | --- |
-| 工具异常后再输入 | 本地异步工具抛错，随后再次提交同一会话 | 工具只执行一次，后续由 Manager 提示上次运行未完成；不沿用旧 CLI 盲目重试策略 | test_cli_failure_blocks_reexecution_and_external_cancel_cleans_up（cancel=False） |
+| 工具异常后再输入 | 本地异步工具抛错，随后再次提交同一会话 | 旧工具只执行一次，第二条新输入在原上下文中继续并成功回答，不由恢复逻辑重放工具 | test_cli_failure_allows_continuation_and_external_cancel_cleans_up（cancel=False） |
 | 外部取消 | 直接 await run_cli，等待中的异步工具被外层取消 | CancelledError 向外传播，不伪装正常退出；工具 finally 执行、不读下一条输入，操作/消费任务被清理 | 同上（cancel=True） |
 | 执行时 SIGINT | 测试子进程的工具等待时向自身发送真实 SIGINT | CLI 正常退出、无堆栈、不再读输入；工具与 Manager 清理、索引保留，进程及时结束 | test_cli_sigint_exits_and_closes_manager |
 
-旧“普通失败后直接重试”用例改为阻止再执行，原因是 CLI 与 HTTP 统一使用 Manager 的失败保护。缺表从输入阶段提示改为共用 bootstrap 启动阶段失败；无有效依赖时不会进入循环。原同步输入与真实 SIGINT 回归继续保留。内存历史取消不提交的低层断言仍由 [Conversation 测试](conversation.md) 覆盖，CLI 侧只检查入口可观察行为和资源清理。
+CLI 与 HTTP 统一允许失败后显式继续；移除失败会话黑名单与未完成检查点拒绝，不改变活动运行互斥或自动重试规则。缺表从输入阶段提示改为共用 bootstrap 启动阶段失败；无有效依赖时不会进入循环。原同步输入与真实 SIGINT 回归继续保留。内存历史取消不提交的低层断言仍由 [Conversation 测试](conversation.md) 覆盖，CLI 侧只检查入口可观察行为和资源清理。
 
 ## 隔离方式
 

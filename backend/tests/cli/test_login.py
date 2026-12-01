@@ -282,9 +282,10 @@ def test_real_terminal_key_history_and_validator_are_restored(cancel: bool) -> N
 
 
 @pytest.mark.usefixtures("cli_db")
-def test_model_switch_uses_sdk_capabilities_and_keeps_failed_session_guard(
+def test_model_switch_uses_sdk_capabilities_and_allows_failed_session_continuation(
     sdk: Mock, monkeypatch: pytest.MonkeyPatch, sdk_reasoning: Callable[..., None],
 ) -> None:
+    """切模型保留 SDK 等级语义与原上下文，不再封锁失败会话。"""
     sdk_reasoning("deepseek", "pro", ("high",))
     seed_login()
     path = settings.root / "agent" / "model-store.json"
@@ -301,15 +302,16 @@ def test_model_switch_uses_sdk_capabilities_and_keeps_failed_session_guard(
             previous = runtime.manager
             record = await previous.create_session()
             _ = await previous.run(record.thread_id, "完成一轮")
+            original_arun = Conversation.arun
             monkeypatch.setattr(Conversation, "arun", fail)
             with pytest.raises(SessionError):
                 _ = await previous.run(record.thread_id, "失败一轮")
+            monkeypatch.setattr(Conversation, "arun", original_arun)
             await runtime.set_model("deepseek", "pro")
             assert runtime.thinking.model == "pro"
             assert runtime.thinking.available_levels == ("none", "high")
-            with pytest.raises(SessionError) as incomplete:
-                _ = await runtime.manager.get_history(record.thread_id)
-            assert incomplete.value.code == "session_incomplete"
+            assert await runtime.manager.get_history(record.thread_id)
+            assert (await runtime.manager.run(record.thread_id, "继续")).answer
             with pytest.raises(SessionError) as closed:
                 _ = await previous.list_sessions()
             assert closed.value.code == "manager_closed"

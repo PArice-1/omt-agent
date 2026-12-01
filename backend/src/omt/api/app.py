@@ -83,7 +83,7 @@ def create_app(
     @app.exception_handler(SessionError)
     async def session_error(_request: Request, exc: SessionError) -> JSONResponse:
         statuses = {
-            "session_not_found": 404, "session_busy": 409, "session_incomplete": 409,
+            "session_not_found": 404, "session_busy": 409,
             "capacity_exceeded": 429, "manager_closed": 503, "run_failed": 502,
             "storage_unavailable": 503, "runtime_not_ready": 503, "manager_busy": 409,
             "configuration_invalid": 409,

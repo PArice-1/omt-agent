@@ -121,7 +121,7 @@ curl -N "http://127.0.0.1:8000/api/omt/sessions/$SESSION_ID/runs/stream" \
 | HTTP | code |
 | --- | --- |
 | 404 | `session_not_found`、`login_preview_not_found`（含过期） |
-| 409 | `session_busy`、`session_incomplete`、`manager_busy`、`configuration_invalid` |
+| 409 | `session_busy`、`manager_busy`、`configuration_invalid` |
 | 422 | `invalid_request`、`invalid_model`、`invalid_thinking_level`、`login_preview_failed` |
 | 429 | `capacity_exceeded`、`login_capacity_exceeded` |
 | 502 | `run_failed`、`model_change_failed` |
@@ -129,6 +129,8 @@ curl -N "http://127.0.0.1:8000/api/omt/sessions/$SESSION_ID/runs/stream" \
 | 500 | `internal_error` |
 
 确认接口若配置保存成功但启用失败，仍返回 200，`configuration_saved=true`，`error` 非空，`runtime_ready` 表示是否仍有可用实例；它可能是旧模型。保存失败可能已经逐文件部分写入，不承诺跨文件事务。
+
+运行失败或取消后仍可读取同一会话的最新上下文，并提交 `{"message":"继续"}` 发起下一轮；不再以 `session_incomplete` 封锁会话。已完成工具结果保留，缺失结果在下一轮标记为中断/未知，不自动重放旧工具；工具副作用不会回滚。数据库不可用或原运行仍占用会话时仍可能被拒绝。
 
 SSE 接纳前返回普通 HTTP 错误；`run.started` 表示完成占位及历史校验，尚不保证上游可达。接纳后失败使用 `run.failed`，HTTP 状态不会从已发送的 200 改成 502。只有 `run.completed` 表示成功；EOF 或心跳不是成功终态。
 

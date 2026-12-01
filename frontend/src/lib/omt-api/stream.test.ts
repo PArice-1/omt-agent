@@ -89,10 +89,10 @@ describe("incremental OMT SSE", () => {
     await expect(readRunStream(response([encode(frame(events[0]) + frame(end))]), sid, () => undefined)).resolves.toEqual(end);
   });
   it("parses pre-admission HTTP JSON errors and never retries", async () => {
-    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ error: { code: "session_incomplete", message: "需检查", run_id: "r" } }, { status: 409 }));
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ error: { code: "session_busy", message: "需检查", run_id: "r" } }, { status: 409 }));
     const client = createOmtClient({ fetcher });
     const aborter = new AbortController();
-    await expect(client.streamRun("a/b", "  本轮\n", () => undefined, aborter.signal)).rejects.toMatchObject({ status: 409, code: "session_incomplete", runId: "r" });
+    await expect(client.streamRun("a/b", "  本轮\n", () => undefined, aborter.signal)).rejects.toMatchObject({ status: 409, code: "session_busy", runId: "r" });
     expect(fetcher).toHaveBeenCalledTimes(1);
     expect(fetcher.mock.calls[0][0]).toBe("/api/omt/sessions/a%2Fb/runs/stream");
     expect(fetcher.mock.calls[0][1]).toMatchObject({ method: "POST", body: JSON.stringify({ message: "  本轮\n" }), signal: aborter.signal });
@@ -103,7 +103,7 @@ describe("incremental OMT SSE", () => {
   it.each([
     { code: "storage_unavailable", phase: "rejected" },
     { code: "internal_error", phase: "rejected" },
-    { code: "session_incomplete", phase: "needs_attention" },
+    { code: "session_busy", phase: "rejected" },
     { code: "proxy_unavailable", phase: "unknown" },
     { code: "future_error", phase: "unknown" },
   ])("distinguishes backend admission error $code from an uncertain proxy/transport failure", async ({ code, phase }) => {

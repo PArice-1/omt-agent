@@ -77,6 +77,16 @@ class _MessageEvents:
         if self.started:
             self.emit(RunEvent("assistant.completed", message_id=self.message_id))
 
+    def interrupted_message(self) -> AIMessage | None:
+        """保留已收到的正文/思考片段，不猜测未生成完的工具参数。"""
+        if not self.parts:
+            return None
+        return AIMessage(content=[
+            {"type": "text", "text": value} if kind == "text"
+            else {"type": "reasoning", "reasoning": value}
+            for (kind, _), value in self.parts.items()
+        ], id=self.message_id)
+
 
 class _RunEvents:
     """同步/异步共用的根图原始事件投影，不订阅惰性的每工具子通道。"""
@@ -88,6 +98,19 @@ class _RunEvents:
         self.tools: dict[str, str] = {}
         self.usage: UsageSnapshot = usage_from_messages(messages)
         self.reported: set[str] = set()
+        self.observed_messages: list[AnyMessage] = []  # 补充检查点尚未落盘的可见输出。
+
+    def interrupted_messages(self, saved: list[AnyMessage]) -> list[AnyMessage]:
+        """以检查点为准补齐可见输出；完整消息优先于相同 ID 的流式片段。"""
+        result = list(saved)
+        known = {message.id for message in saved if message.id is not None}
+        partial = [model.interrupted_message() for model in self.models.values()]
+        for message in [*self.observed_messages, *partial]:
+            if message is not None and (message.id is None or message.id not in known):
+                result.append(message)
+                if message.id is not None:
+                    known.add(message.id)
+        return result
 
     def report_usage(self, message_id: str, value: object) -> None:
         """同一消息只计费一次；缺失用量仍通知入口该次统计不完整。"""
@@ -117,6 +140,9 @@ class _RunEvents:
                     model.consume(payload)
                     if payload["event"] == "message-finish":
                         model.complete()
+                        message = model.interrupted_message()
+                        if message is not None:
+                            self.observed_messages.append(message)
                         self.report_usage(model.message_id, payload.get("usage"))
                         del self.models[key]
         elif event["method"] == "tools":
@@ -135,6 +161,8 @@ class _RunEvents:
             elif data["event"] == "tool-finished":
                 name = self.tools.pop(identifier, identifier)
                 output: object = data["output"]
+                if isinstance(output, ToolMessage):
+                    self.observed_messages.append(output)
                 if isinstance(output, ToolMessage) and output.status == "error":
                     self.emit(RunEvent("tool.failed", tool_name=name, text=output.text, data=output,
                                        tool_call_id=identifier))
@@ -144,6 +172,7 @@ class _RunEvents:
 
     def _whole_message(self, message: AIMessage) -> None:
         """非原生分片模型可能只返回完整消息；按标准块补发一次，不依赖子通道回放。"""
+        self.observed_messages.append(message)
         projection = _MessageEvents(self.emit, message.id)
         blocks = message.content_blocks
         if not any(block["type"] == "reasoning" for block in blocks):
@@ -164,13 +193,14 @@ class Conversation:
 
     每轮提交已有历史和新用户消息，成功后以最终状态中的 messages 替换历史。
     保留原始消息对象，包括 AIMessage.tool_calls、ToolMessage 和最终 AIMessage；
-    不从终端文本或流式片段重建历史，也不自行执行工具。
+    不从终端文本重建历史，也不自行执行工具。有检查点时，失败/取消仍保存
+    用户输入、已完成消息与可见部分输出；下一轮由新输入继续，不自动重放旧工具。
     未提供 thread_id 时自动生成 UUID v4，同一 Session 的多轮调用复用该 ID。
-    无需 checkpointer 即可在当前进程内连续对话；本类不负责写入磁盘。
+    无需 checkpointer 即可在当前进程内连续对话；持久化委托注入的 Checkpointer，不自行管理磁盘文件。
     初始化时将可选提示词文本与 Skills 目录合并为首条 SystemMessage，空内容不插入。
     默认扫描用户和项目 Skills；传入 skill_roots=[] 可关闭扫描。
     同一份基础提示词不要同时传给 Agent.system_prompt 和本会话，避免重复发送。
-    load_history() 可从检查点替换为另一段已完成会话；所有操作仅支持顺序调用。
+    load_history() 可从检查点加载已完成或中断的会话；所有操作仅支持顺序调用。
     默认不展示过程，event_handler 可接收事件；终端渲染属于 cli.terminal。
     """
 
@@ -225,29 +255,77 @@ class Conversation:
         if self._event_handler is not None:
             self._event_handler(event)
 
+    def _prepare_turn(self, message: str) -> list[AnyMessage]:
+        """保留旧上下文，补齐缺失工具结果后追加新输入，不自动重放旧工具。
+
+        缺失结果只表示没有完成记录，不能据此假定工具没有产生副作用。
+        已有工具结果（含错误）原样保留，由模型结合新指令决定后续行动。
+        """
+        messages: list[AnyMessage] = []
+        pending: dict[str, str] = {}
+
+        def close_pending() -> None:
+            for identifier, name in pending.items():
+                messages.append(ToolMessage(
+                    content="上轮执行已中断，未获得此工具调用的完成结果；可能已有副作用。"
+                            + "请先检查当前状态，再按用户的新指令决定是否重新调用。",
+                    tool_call_id=identifier, name=name, status="error",
+                ))
+            pending.clear()
+
+        for previous in self.messages:
+            if isinstance(previous, ToolMessage):
+                _ = pending.pop(previous.tool_call_id, None)
+            else:
+                close_pending()
+            messages.append(previous)
+            if isinstance(previous, AIMessage):
+                for call in previous.tool_calls:
+                    identifier = call.get("id")
+                    if identifier:
+                        pending[identifier] = call["name"]
+        close_pending()
+        return [*messages, HumanMessage(content=message, id=str(uuid4()))]
+
     def _execute(self, messages: list[AnyMessage]) -> dict[str, Any] | None:
-        """单次订阅根图原始事件，避免并行工具在子通道订阅前丢失进度。"""
+        """保存新输入后消费根图原始事件；失败时补存已收到的中断上下文。"""
         input_state: InputAgentState = {"messages": [*messages]}
         projection = _RunEvents(self._emit, self.messages)
+        persistent = bool(self.agent.agent.checkpointer)
+        if persistent:
+            # 先持久化新输入，即使创建流失败也能在原会话继续。
+            _ = self.agent.agent.update_state(self.config, input_state, as_node="__start__")
         try:
             with self.agent.stream_event(input=input_state, config=self.config) as stream:
                 for event in stream:
                     projection.consume(event)
                 return stream.output
         except BaseException:
+            if persistent:
+                snapshot = self.agent.agent.get_state(self.config)
+                self.messages = projection.interrupted_messages(list(snapshot.values.get("messages", messages)))
+                _ = self.agent.agent.update_state(self.config, {"messages": self.messages}, as_node="__start__")
             self._emit(RunEvent("usage.updated", data=projection.usage.interrupted()))
             raise
 
     async def _aexecute(self, messages: list[AnyMessage]) -> dict[str, Any] | None:
-        """单一消费者保持事件顺序；取消时由图流上下文回收底层执行。"""
+        """异步保存输入并消费原始事件；异常/取消清理后保存可恢复的上下文。"""
         input_state: InputAgentState = {"messages": [*messages]}
         projection = _RunEvents(self._emit, self.messages)
+        persistent = bool(self.agent.agent.checkpointer)
+        if persistent:
+            # 使用新输入启动一轮，而不是以 None 恢复旧图的待执行工具节点。
+            _ = await self.agent.agent.aupdate_state(self.config, input_state, as_node="__start__")
         try:
             async with await self.agent.astream_event(input=input_state, config=self.config) as stream:
                 async for event in stream:
                     projection.consume(event)
                 return await stream.output()
         except BaseException:
+            if persistent:
+                snapshot = await self.agent.agent.aget_state(self.config)
+                self.messages = projection.interrupted_messages(list(snapshot.values.get("messages", messages)))
+                _ = await self.agent.agent.aupdate_state(self.config, {"messages": self.messages}, as_node="__start__")
             self._emit(RunEvent("usage.updated", data=projection.usage.interrupted()))
             raise
 
@@ -265,14 +343,14 @@ class Conversation:
         return final_message.text
 
     async def arun(self, message: str) -> str:
-        """异步执行一轮，与 run 共享历史契约；失败或取消不提交本轮历史。
+        """异步执行一轮；有检查点时失败/取消保留上下文，仍传播执行错误。
 
         同一实例仅支持顺序调用；CancelledError 原样传播，不被当作普通失败。
         关闭流不保证同步工具线程或已经发生的外部副作用被撤销。
         """
         if not message.strip():
             raise ValueError("message不能为空")
-        input_messages = [*self.messages, HumanMessage(content=message)]
+        input_messages = self._prepare_turn(message)
         try:
             result = await self._aexecute(input_messages)
             return self._commit_result(result)
@@ -283,12 +361,11 @@ class Conversation:
     def run(self, message: str) -> str:
         """同步执行一轮：发送过程事件，保存完整历史，只返回最后的模型回答文本。
 
-        失败时保留上一轮已完成的历史并继续抛出原始异常；不会撤销工具副作用。
+        有检查点时失败仍保留上下文并抛出异常；不会撤销工具副作用。
         """
         if not message.strip():
             raise ValueError("message不能为空")
-        # 先准备输入，不提前把尚未完成的用户回合写入历史。
-        input_messages = [*self.messages, HumanMessage(content=message)]
+        input_messages = self._prepare_turn(message)
         try:
             result = self._execute(input_messages)
             return self._commit_result(result)
@@ -297,10 +374,10 @@ class Conversation:
             raise
 
     async def load_history(self, thread_id: str) -> None:
-        """按 thread_id 加载最新已完成检查点；只加载数据，不打印历史。
+        """按 thread_id 加载最新检查点，包括失败/取消后的中间上下文。
 
         不执行模型或工具，不重新扫描 Skills，不读写会话索引。
-        目标缺失、执行未完成、查询失败或被取消时保留当前会话；异常向外传播。
+        目标缺失、查询失败或被取消时保留当前会话；异常向外传播。
         不支持与 run、arun 或另一次切换并发调用，调用方应先等待当前操作结束。
         """
         if not thread_id.strip():
@@ -314,14 +391,9 @@ class Conversation:
         configurable["thread_id"] = thread_id
         config["configurable"] = configurable
         snapshot = await self.agent.agent.aget_state(config)
-        if snapshot.next:
-            raise RuntimeError("目标会话存在未完成的执行，请先处理恢复")
-        messages: list[AnyMessage] = list(snapshot.values.get("messages", []))
-        if not messages:
+        if snapshot.created_at is None:
             raise ValueError("目标会话不存在或没有可恢复的 messages")
-        final_message = messages[-1]
-        if not isinstance(final_message, AIMessage) or final_message.tool_calls:
-            raise RuntimeError("目标会话历史未完成，缺少最终 AIMessage")
+        messages: list[AnyMessage] = list(snapshot.values.get("messages", []))
 
         # 查询和校验都成功后才更新；保留原始消息及其工具调用、附加数据和 ID。
         self.messages, self.config = messages, config

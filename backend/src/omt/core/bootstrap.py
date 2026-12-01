@@ -200,7 +200,7 @@ class SessionRuntime:
         """从下一轮使用新等级；模型未提供的等级按 none，构建失败保留旧模型和状态。
 
         level 为请求的非空等级，通常是模型提供的等级或应用回退项 none。切换会重新创建 Model、Agent、
-        Manager，但复用历史和失败保护；不调用模型试运行，不重写设置缓存或文件。
+        Manager，但复用完整及中断上下文；不调用模型试运行，不重写设置缓存或文件。
         并行切换立即拒绝；有运行/历史操作时交接也会被 Manager 拒绝。
         """
         self._ensure_can_change()

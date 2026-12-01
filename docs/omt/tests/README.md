@@ -18,6 +18,7 @@
 | [模型登录、完整目录与运行中选择](model-login.md) | [test_model_configuration.py](../../../backend/tests/core/test_model_configuration.py)、[test_login.py](../../../backend/tests/cli/test_login.py) |
 | [Textual TUI 交互与生命周期](tui.md) | [test_tui.py](../../../backend/tests/cli/test_tui.py)、[test_tui_input.py](../../../backend/tests/cli/test_tui_input.py) |
 | [CLI 入口、终端与生命周期](cli.md) | [test_app.py](../../../backend/tests/cli/test_app.py)、[test_terminal.py](../../../backend/tests/cli/test_terminal.py)、[test_lifecycle.py](../../../backend/tests/cli/test_lifecycle.py) |
+| [中断上下文保留与原会话继续](session-continuation.md) | [test_interrupted_conversation.py](../../../backend/tests/core/test_interrupted_conversation.py)、Conversation 历史、HTTP/CLI/TUI 及 Web 继续流程 |
 | [HTTP 与会话管理](api.md) | [test_api.py](../../../backend/tests/api/test_api.py) |
 | [HTTP 运行配置与 SSE](api-runtime-streaming.md) | [test_runtime_streaming.py](../../../backend/tests/api/test_runtime_streaming.py) |
 | [核心 reasoning 与快捷模型目录](reasoning-and-model-choices.md) | [test_reasoning.py](../../../backend/tests/core/test_reasoning.py)、[test_model_choices.py](../../../backend/tests/core/test_model_choices.py) |

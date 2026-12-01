@@ -267,9 +267,9 @@ interface RunResponse {
 - 历史新增可选 message_id 和 reasoning；旧消息缺失时正常展示。reasoning 优先取标准内容块，旧 DeepSeek 字段只作回退，不重复拼接。
 - 空正文但有工具请求的助手消息不能丢。工具按 tool_call_id 关联，status 仅为工具消息状态，不保证 Bash exit_code=0。
 - 不返回系统提示词、artifact、模型元数据、检查点、消息时间或历史 run_id；字段过滤不是全面脱敏。
-- 同会话运行/读取互斥，运行中不要轮询历史；失败/取消后可能返回 409 session_incomplete，没有在线修复或自动重试流程。
+- 同会话运行/读取互斥，运行中不要轮询历史；失败/取消后保留上下文，历史可读，可直接在同一 ID 提交“继续”等新指令，不返回 session_incomplete。缺失的工具结果在下一轮补为中断/结果未知的 error 消息，不自动执行旧工具。
 - 普通 JSON 的网络断开仍不保证取消。run_id 只是关联标识，不能据此查询后台任务。
-- 成功后刷新历史与列表；刷新失败不能变成重新执行。`session_timestamp_update_failed` 只是更新时间失败，回答仍成功。
+- 运行请求结束后刷新历史与列表，包括失败、取消和断线；刷新失败不能变成重新执行。`session_timestamp_update_failed` 只是更新时间失败，回答仍成功。
 
 ## 5. POST /api/omt/sessions/{id}/runs/stream
 
@@ -369,7 +369,7 @@ data: {"seq":3,"type":"assistant.reasoning.delta","session_id":"...","run_id":".
 | tool.started / tool.delta | 按 session_id + run_id + tool_call_id 建立/更新工具卡片；工具事件不依赖 message_id，不按工具名合并 |
 | tool.completed / tool.failed | 标记对应工具完成/失败；兼容 text/status、output、code/message 的不同结果形态，仍等待运行终态 |
 | run.completed | 标记本轮成功，用 answer 核对最终结果，不再追加一份相同回答；随后刷新完整历史并整体替换临时列表，以历史确认最终消息边界 |
-| run.failed / run.cancelled | 标记本轮失败/取消，保留已收到的过程用于提示，不自动重发 prompt |
+| run.failed / run.cancelled | 标记本轮失败/取消；请求清理后读取已保存上下文并替换临时视图，允许用户显式发送下一条消息，不自动重发 prompt |
 | 未知事件或注释心跳 | 不当作成功；未知类型可忽略展示，注释不进入 JSON 解析 |
 
 流式临时状态不要直接作为完整历史提交；下一轮仍只发送新 message。连接结束却未收到运行终态时，标记“结果未确认”，不是成功，也不是已经回滚。用户切换会话后，晚到事件只能更新原 session_id/run_id，不能写入当前页面刚选中的另一会话。
@@ -381,7 +381,7 @@ data: {"seq":3,"type":"assistant.reasoning.delta","session_id":"...","run_id":".
 - 只有 run.completed 表示成功。EOF 前没收到终态、网络异常、解析失败都按结果未确认处理，不自动重试。
 - UI 停止按钮使用 AbortController.abort()；后端检测断线后尝试取消和清理。显示“已停止接收/正在终止”，不要承诺已经回滚或立即停止所有工具。
 - 缓冲溢出、无法投影的数据会终止本轮；发送阻塞也有上限。终态过大时可能执行已经成功，但不能传回完整答案，应检查历史，不重跑。
-- 没有 Last-Event-ID、重连补发、后台运行/查询、幂等键或单独取消接口。失败/取消保护不会因切换模型而清除。
+- 没有 Last-Event-ID、重连补发、后台运行/查询、幂等键或单独取消接口。失败/取消不锁住会话；切换模型保留已有上下文。
 
 ## 6. 浏览器最小流式客户端
 
@@ -484,7 +484,7 @@ Markdown/工具正文都是不可信输入，必须禁用或清理 HTML，不能
 
 普通错误统一为 `{"error":{"code":"...","message":"...","run_id":"可选"}}`。不采用默认 Pydantic detail 数组，不回显原始 input。HTTP 状态及错误码见 [HTTP 错误表](api.md#错误与执行边界)。
 
-- `session_incomplete` / `run_failed`：提示人工检查，不自动重跑；必要时可新建会话，但不是撤销旧操作。
+- `run_failed`：报告本轮失败，不自动重发；保留原会话上下文，允许用户输入“继续”等新指令。Web 不因 failed/cancelled/unknown 永久禁用输入，也不要求额外点击人工确认；历史读取尚未成功或请求仍未结束时仍禁用发送。网络断线仍按结果未知提示，不宣称回滚或已经停止。
 - `manager_busy` / `session_busy` / `capacity_exceeded`：本次被拒绝，不排队，等用户重试。
 - `configuration_save_failed`：可能有部分文件写入；重新检查配置，不能当作完全未保存。
 - `model_change_failed`：原运行配置保留，UI 不应提前显示新选择已生效。

@@ -5,7 +5,7 @@
 ## 对象与目的
 
 - 源码：[api/](../../../backend/src/omt/api)、[session_manager.py](../../../backend/src/omt/core/session_manager.py)、[bootstrap.py](../../../backend/src/omt/core/bootstrap.py)。
-- 测试：[test_api.py](../../../backend/tests/api/test_api.py)。
+- 测试：[test_api.py](../../../backend/tests/api/test_api.py)。失败后的跨连接继续、技能上下文及部分输出见[中断会话继续测试](session-continuation.md)。
 - 验证 HTTP Interface 的可观察响应、真实 SQLite 历史恢复、会话隔离与失败清理；不以 mock 写入或内部方法调用次数替代执行结果。CLI 入口见 [CLI 测试](cli.md)，共用组装见[配置测试](session-and-config.md)，事件与静默执行见 [Conversation 测试](conversation.md)。
 
 ## 场景
@@ -17,8 +17,8 @@
 | 输入与公开文档 | 空白、NUL、超长、非字符串消息；额外 workspace 字段；访问 health、docs、redoc、openapi.json | 非法输入 422，不产生会话或调用模型，不回显 input；health 及文档端点无需认证且可访问 | test_http_input_validation_and_health |
 | 完整工具回合与跨应用继续 | 假模型调用本地工具，返回 artifact 和元数据；新建应用、Manager 与 Saver 后继续旧 ID | 200 仅返回最终回答；历史包含工具关联但无系统消息/artifact/元数据；两轮不重复上下文；索引标题不变、修改时间刷新；终端无过程打印 | test_http_multiturn_restart_empty_session_and_history_projection |
 | 空会话跨应用首轮 | 只创建索引，不执行；重新打开应用 | 读取历史为空，重启后能开始首轮，不把无检查点误判为未完成历史 | 同上 |
-| 不存在、跨目录和未完成 | 临时库包含其他目录记录，以及 HumanMessage 结尾的真实检查点 | 列表过滤目录，跨目录及不存在返回 404；未完成返回 409，不调用模型 | test_http_missing_foreign_and_incomplete_sessions |
-| 工具失败和存储错误 | 工具抛带测试私有标记的异常；随后删除临时 sessions 表 | 执行 502 带 run_id，不暴露原文；同会话重试 409；列表存储错误 503，不暴露 SQL/路径 | test_http_errors_are_sanitized_and_failed_run_is_not_retried |
+| 不存在、跨目录和中断上下文 | 临时库包含其他目录记录，以及 HumanMessage 结尾的真实检查点 | 列表过滤目录，跨目录及不存在返回 404；中断上下文可读，输入“继续”返回 200 且模型收到原任务 | test_http_missing_foreign_and_pending_sessions |
+| 工具失败和存储错误 | 工具抛带测试私有标记的异常；随后删除临时 sessions 表 | 执行 502 带 run_id，不暴露原文；同会话输入“继续”返回 200，旧工具不会由恢复逻辑重复执行；列表存储错误 503，不暴露 SQL/路径 | test_http_failed_run_keeps_context_and_accepts_explicit_continuation |
 | 完成后更新时间失败 | 工具/模型执行正常，只让 Store 更新时间抛 SQLite 异常 | 200 completed 保留回答与已提交历史，warnings 明确部分失败，不诱导重跑 | test_timestamp_failure_returns_completed_with_warning |
 | 同会话互斥、全局容量 | 异步工具等待期间对同/不同 ID 再次运行；全局上限分别为 1、2 | 同 ID session_busy；满载 capacity_exceeded；上限 2 时其他会话独立完成，不混入第一会话消息 | test_manager_concurrency_cancellation_and_shutdown |
 | 取消与关闭 | 取消等待工具的任务，或调用 Manager.aclose | 工具 finally 执行，任务终止，容量释放；关闭后拒绝新运行，检查点连接在 Manager 清理后退出 | 同上 |
@@ -32,7 +32,7 @@
 
 需求调整说明：当前本机分支已停用令牌长度校验和路由鉴权，并开放 Swagger/OpenAPI，因此原 401、缺令牌启动失败和 docs 404 预期不再适用。测试改为验证匿名调用四个业务接口和可选令牌配置，同时保留消息校验、工作目录拒绝及敏感信息保护。API 对缺配置/缺库/缺表改为保留配置入口并报告未就绪；底层 bootstrap 的严格预建库检查不变；不以删除或跳过失败用例代替契约更新。
 
-同会话/全局并发通过公开 Manager Interface 和 asyncio.Event 验证，避免用线程睡眠猜测请求时序。HTTP 层的 409 在失败重试及不完整检查点场景验证；容量错误的映射为固定 429，尚未通过并发真实网络请求验证。
+同会话/全局并发通过公开 Manager Interface 和 asyncio.Event 验证，避免用线程睡眠猜测请求时序。HTTP 层的 409 保留运行互斥；失败和不完整检查点改为允许读取与显式继续；容量错误的映射为固定 429，尚未通过并发真实网络请求验证。
 
 ## CLI/HTTP 共用回归
 

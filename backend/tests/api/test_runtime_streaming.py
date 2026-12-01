@@ -610,13 +610,14 @@ def test_history_projects_legacy_reasoning_without_duplicating_standard_blocks(c
 
 
 def test_stream_rejections_and_sanitized_execution_failure(config: ApiSettings) -> None:
+    """接纳失败仍拒绝；执行失败脱敏并保留上下文，允许显式继续。"""
     @tool
     async def broken() -> str:
         """抛出私有异常。"""
         raise RuntimeError(KEY)
 
     model = RecordingModel(responses=[AIMessage(content="", tool_calls=[{"name": "broken", "id": "bad", "args": {}}],
-        usage_metadata={"input_tokens": 100, "output_tokens": 20, "total_tokens": 120})])
+        usage_metadata={"input_tokens": 100, "output_tokens": 20, "total_tokens": 120}), AIMessage(content="继续完成")])
     with TestClient(application(config, model, [broken])) as client:
         assert client.post("/api/omt/sessions/missing/runs/stream", json={"message": "执行"}).status_code == 404
         assert not model.seen
@@ -629,8 +630,10 @@ def test_stream_rejections_and_sanitized_execution_failure(config: ApiSettings) 
         assert isinstance(usage, dict) and usage["total_tokens"] == 120
         assert usage["usage_complete"] is False and usage["context_tokens"] is None
         assert not any(item.type == "run.completed" for item in received)
-        retry = client.post(f"/api/omt/sessions/{identifier}/runs/stream", json={"message": "重试"})
-        assert retry.status_code == 409 and "run.started" not in retry.text
+        assert client.get(f"/api/omt/sessions/{identifier}/messages").status_code == 200
+        retry = client.post(f"/api/omt/sessions/{identifier}/runs/stream", json={"message": "继续"})
+        assert retry.status_code == 200 and events(retry.text)[-1].type == "run.completed"
+        assert events(retry.text)[-1].data["answer"] == "继续完成"
 
 
 def test_handled_tool_error_and_timestamp_warning_still_complete(
@@ -683,6 +686,7 @@ def request_scope(path: str) -> Scope:
 def test_live_stream_is_incremental_and_disconnect_cleans_up(
     config: ApiSettings, sdk: list[RecordingModel], monkeypatch: pytest.MonkeyPatch, mode: str,
 ) -> None:
+    """真实 ASGI 断线清理后可读上下文并继续，运行期间仍保留互斥/容量限制。"""
     seed(config)
     configured = config.model_copy(update={"stream_send_timeout": 0.5})
 
@@ -761,7 +765,11 @@ def test_live_stream_is_incremental_and_disconnect_cleans_up(
                     await asyncio.wait_for(cleaned.wait(), 5)
                     assert (await client.get("/api/omt/runtime")).json()["busy"] is False
                     history = await client.get(f"/api/omt/sessions/{identifier}/messages")
-                    assert history.status_code == (200 if mode == "complete" else 409)
+                    assert history.status_code == 200
+                    assert history.json()[0]["text"] == "执行"
+                    resumed = await client.post(f"/api/omt/sessions/{identifier}/runs", json={"message": "继续"})
+                    assert resumed.status_code == 200
+                    assert resumed.json()["answer"] == ("另一会话回答" if mode == "complete" else "完成回答")
                 finally:
                     task.cancel()
                     await asyncio.gather(task, return_exceptions=True)

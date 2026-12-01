@@ -156,7 +156,7 @@ test("create → send → inspect tool history, without duplicate runs or answer
   expect(runs).toBe(1);
 });
 
-test("a lost run response requires inspection, not an automatic retry", async ({ page }) => {
+test("a lost run response permits explicit continuation, never an automatic retry", async ({ page }) => {
   let runs = 0;
   await page.route("**/api/omt/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
@@ -171,9 +171,10 @@ test("a lost run response requires inspection, not an automatic retry", async ({
   await page.getByRole("textbox", { name: "消息" }).fill("只执行一次");
   await page.getByRole("button", { name: "发送消息" }).click();
   await expect(page.getByText("结果未确认，请勿重复发送", { exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "发送消息" })).toBeDisabled();
-  await page.getByRole("button", { name: "读取历史，人工检查" }).click();
-  await page.getByRole("button", { name: "我已检查历史，允许继续" }).click();
   await expect(page.getByRole("textbox", { name: "消息" })).toBeEnabled();
   expect(runs).toBe(1);
+  await page.getByRole("textbox", { name: "消息" }).fill("继续");
+  await page.getByRole("button", { name: "发送消息" }).click();
+  await expect.poll(() => runs).toBe(2);
+  await expect(page.getByRole("textbox", { name: "消息" })).toBeEnabled();
 });
